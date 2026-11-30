@@ -24,7 +24,8 @@ namespace reversion {
  *
  * Example 4.2: the value is `sum(weights_[i] * log close_i)`, and the strategy holds minus its z-score over
  * `lookback_` days (sample deviation) in units; a unit is `weights_[i] * scale_` dollars of instrument `i`, held
- * as whole shares at the deciding close. A day missing any instrument's bar makes no value and no target.
+ * as whole shares at the deciding close, none while the window's values are all equal. A day missing any
+ * instrument's bar makes no value and no target.
  */
 struct LogPortfolioReversion {
   // Keeps its own window and never calls ctx.bars(), so its runner keeps no bar history.
@@ -64,8 +65,9 @@ struct LogPortfolioReversion {
     Eigen::Map<const Eigen::VectorXd> window(value_.data() + value_.size() - params_.lookback_, params_.lookback_);
     const double mean = window.mean();
     const double sd = (window.array() - mean).matrix().norm() / std::sqrt(params_.lookback_ - 1.0);
-    // No deviation, no z-score: the book's position is undefined that day, so nothing is held.
-    const double units = sd > 0 ? -(window[params_.lookback_ - 1] - mean) / sd : 0.0;
+    // A constant window has no z-score (the book's 0/0): nothing is held that day.
+    const bool constant = window.maxCoeff() == window.minCoeff();
+    const double units = constant ? 0.0 : -(window[params_.lookback_ - 1] - mean) / sd;
     for (std::size_t i = 0; i < count; ++i) {
       TargetPosition target;
       target.instrument_ = params_.instruments_[i];

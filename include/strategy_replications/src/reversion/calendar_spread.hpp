@@ -29,8 +29,9 @@ namespace reversion {
  * five priced contracts against `1, ..., 5`, defined when those five are consecutive in maturity order and carried
  * forward otherwise. The day's legs come from `schedule_` (`-1` near, `+1` far); they are held as they are when
  * the z-score of `gamma` over `lookback_` days (sample deviation) is defined and not positive, reversed when it
- * is positive, and not at all when it is undefined. A leg is `scale_` dollars, in whole shares at the deciding
- * close, sent when they change; a contract with no bar that day keeps its position.
+ * is positive, and not at all when it is undefined (a value missing, or all of them equal). A leg is `scale_`
+ * dollars, in whole shares at the deciding close, sent when they change; a contract with no bar that day keeps its
+ * position.
  */
 struct CalendarSpread {
   // Keeps its own window and never calls ctx.bars(), so its runner keeps no bar history.
@@ -83,6 +84,35 @@ struct CalendarSpread {
     return -12.0 * slope / 10.0;
   }
 
+  /**
+   * @brief The z-score of the last of `count` values over all of them, with the sample deviation.
+   * @param values The window, oldest first.
+   * @param count The window's length, at least 2.
+   * @return The z-score, or NaN when a value is not finite or all of them are equal (the book's 0/0).
+   */
+  static double zscore(const double* values, std::size_t count) {
+    Eigen::Map<const Eigen::VectorXd> window(values, static_cast<Eigen::Index>(count));
+    if (!window.allFinite() || window.maxCoeff() == window.minCoeff()) {
+      return std::numeric_limits<double>::quiet_NaN();
+    }
+    const double mean = window.mean();
+    const double sd = (window.array() - mean).matrix().norm() / std::sqrt(static_cast<double>(count) - 1.0);
+    return (window[window.size() - 1] - mean) / sd;
+  }
+
+  /**
+   * @brief A contract's unit leg on a day.
+   * @param scheduled The schedule's leg: `-1` near, `+1` far, `0` neither.
+   * @param z The day's z-score of gamma.
+   * @return `0` when `z` is NaN, the scheduled leg reversed when `z` is positive, the scheduled leg otherwise.
+   */
+  static int signed_leg(int scheduled, double z) {
+    if (std::isnan(z)) {
+      return 0;
+    }
+    return z > 0 ? -scheduled : scheduled;
+  }
+
   template <class Ctx>
   void on_bars(Ctx& ctx, const BarSlice& slice) {
     const auto count = params_.contracts_.size();
@@ -95,21 +125,13 @@ struct CalendarSpread {
     }
     const double today = gamma(prices);
     gamma_.push_back(std::isfinite(today) || gamma_.empty() ? today : gamma_.back());
-    double z = std::numeric_limits<double>::quiet_NaN();
-    if (params_.lookback_ >= 2 && gamma_.size() >= params_.lookback_) {
-      Eigen::Map<const Eigen::VectorXd> window(gamma_.data() + gamma_.size() - params_.lookback_, params_.lookback_);
-      if (window.allFinite()) {
-        const double mean = window.mean();
-        const double sd = (window.array() - mean).matrix().norm() / std::sqrt(params_.lookback_ - 1.0);
-        z = (window[params_.lookback_ - 1] - mean) / sd;
-      }
-    }
+    const double z = params_.lookback_ >= 2 && gamma_.size() >= params_.lookback_ ?
+      zscore(gamma_.data() + gamma_.size() - params_.lookback_, params_.lookback_) :
+      std::numeric_limits<double>::quiet_NaN();
     const auto row = params_.schedule_.find(slice.period_end_);
     for (std::size_t c = 0; c < count; ++c) {
-      int leg = 0;
-      if (!std::isnan(z) && row != params_.schedule_.end() && c < row->second.size()) {
-        leg = z > 0 ? -row->second[c] : row->second[c];
-      }
+      const int scheduled = row != params_.schedule_.end() && c < row->second.size() ? row->second[c] : 0;
+      const int leg = signed_leg(scheduled, z);
       if (!std::isfinite(prices[c])) {
         continue;
       }

@@ -26,8 +26,8 @@ namespace reversion {
  * Example 5.1, as `AUDCAD_unequal.m` times it: on day `t` (counting the days every instrument has a bar), the
  * weights `w` are the first Johansen eigenvector of days `[t - train_, t)`, and the strategy holds minus the
  * z-score of today's portfolio value over days `[t - lookback_ + 1, t]`, all valued at `w` (sample deviation);
- * the target is `-z * w[i] * scale_` whole shares of instrument `i`, from today's close. The first target is
- * on day `train_`.
+ * the target is `-z * w[i] * scale_` whole shares of instrument `i`, from today's close, none while the window's
+ * values are all equal. The first target is on day `train_`.
  */
 struct RollingJohansen {
   // Keeps its own window and never calls ctx.bars(), so its runner keeps no bar history.
@@ -77,8 +77,9 @@ struct RollingJohansen {
     }
     const double mean = values.mean();
     const double sd = (values.array() - mean).matrix().norm() / std::sqrt(params_.lookback_ - 1.0);
-    // No deviation, no z-score: the book's position is undefined that day, so nothing is held.
-    const double units = sd > 0 ? -(values[values.size() - 1] - mean) / sd : 0.0;
+    // A constant window has no z-score (the book's 0/0): nothing is held that day.
+    const bool constant = values.maxCoeff() == values.minCoeff();
+    const double units = constant ? 0.0 : -(values[values.size() - 1] - mean) / sd;
     for (std::size_t i = 0; i < count; ++i) {
       TargetPosition target;
       target.instrument_ = params_.instruments_[i];

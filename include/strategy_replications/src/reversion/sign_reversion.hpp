@@ -3,6 +3,7 @@
 #include <algotradelib/analytics>
 #include <algotradelib/strategy>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <deque>
@@ -23,7 +24,8 @@ namespace reversion {
  * @brief Minus the sign of one instrument's z-score
  *
  * Example 5.2, `AUDCAD_daily.m`: `z` is the close's distance from the mean of its last `lookback_` closes in their
- * sample deviation, and the target is `-sign(z) * scale_` shares from that close (none while `z` is undefined).
+ * sample deviation, and the target is `-sign(z) * scale_` shares from that close (none while the closes are all
+ * equal).
  */
 struct SignReversion {
   // Keeps its own window and never calls ctx.bars(), so its runner keeps no bar history.
@@ -62,7 +64,9 @@ struct SignReversion {
       squares += (close - mean) * (close - mean);
     }
     const double sd = std::sqrt(squares / (static_cast<double>(params_.lookback_) - 1.0));
-    const double z = (closes_.back() - mean) / sd; // NaN when sd is zero: no position, as the book's NaN
+    const auto [low, high] = std::minmax_element(closes_.begin(), closes_.end());
+    // A constant window has no z-score (the book's 0/0 and sign(NaN)): nothing is held that day.
+    const double z = *low == *high ? 0.0 : (closes_.back() - mean) / sd;
     const std::int64_t units = z > 0 ? -1 : z < 0 ? 1 : 0;
     TargetPosition target;
     target.instrument_ = params_.instrument_;
