@@ -149,6 +149,7 @@ int calendar(const std::string& directory, const backtesting::Config& options) {
   const auto& v = df.values_;
   // gamma over the whole sample, carried forward, for the half-life only; the strategy computes its own day by day.
   std::vector<double> good;
+  std::vector<double> gammas; // every day's, NaN until the first defined
   double gamma = std::numeric_limits<double>::quiet_NaN();
   for (Eigen::Index t = 0; t < rows; ++t) {
     std::vector<double> prices(static_cast<std::size_t>(cols));
@@ -157,6 +158,7 @@ int calendar(const std::string& directory, const backtesting::Config& options) {
     }
     const double today = reversion::CalendarSpread::gamma(prices);
     gamma = std::isfinite(today) ? today : gamma;
+    gammas.push_back(gamma);
     if (std::isfinite(gamma)) {
       good.push_back(gamma);
     }
@@ -219,6 +221,32 @@ int calendar(const std::string& directory, const backtesting::Config& options) {
     }
   }
   std::cout << "Half-life and expiries come from the whole sample: the figures carry look-ahead." << std::endl;
+  // The book's figure, from the rule alone (not from the fills): each day's unit legs from the schedule and the
+  // z-score of gamma, and each day's sum of the previous day's legs times the price change over the previous price,
+  // for contracts priced on both days, over 2.
+  const auto lookback = strategy.params_.lookback_;
+  std::vector<std::vector<int>> legs(static_cast<std::size_t>(rows), std::vector<int>(static_cast<std::size_t>(cols)));
+  for (Eigen::Index t = 0; t < rows; ++t) {
+    const auto day = static_cast<std::size_t>(t);
+    const double z = lookback >= 2 && day + 1 >= lookback ?
+      reversion::CalendarSpread::zscore(gammas.data() + day + 1 - lookback, lookback) :
+      std::numeric_limits<double>::quiet_NaN();
+    for (Eigen::Index c = 0; c < cols; ++c) {
+      legs[day][static_cast<std::size_t>(c)] =
+        reversion::CalendarSpread::signed_leg(schedule[day][static_cast<std::size_t>(c)], z);
+    }
+  }
+  Eigen::ArrayXd ideal = Eigen::ArrayXd::Zero(rows);
+  for (Eigen::Index t = 1; t < rows; ++t) {
+    double sum = 0;
+    for (Eigen::Index c = 0; c < cols; ++c) {
+      const int leg = legs[static_cast<std::size_t>(t - 1)][static_cast<std::size_t>(c)];
+      if (leg != 0 && std::isfinite(v(t, c)) && std::isfinite(v(t - 1, c))) {
+        sum += leg * (v(t, c) - v(t - 1, c)) / v(t - 1, c);
+      }
+    }
+    ideal[t] = sum / 2;
+  }
   for (const auto& name : df.names_) {
     strategy.params_.contracts_.push_back(utils::id_of(name));
   }
@@ -232,25 +260,13 @@ int calendar(const std::string& directory, const backtesting::Config& options) {
   configs.cash_ = "1000000000";
   const auto result = backtesting::run(std::move(strategy), df, df.names_, configs);
   const auto shares = backtesting::held_shares(df, result);
-  // The book's figure: unit legs (the signs of the held legs), each day's sum of leg times price change over the
-  // previous price for contracts priced on both days, over 2.
-  Eigen::ArrayXd ideal = Eigen::ArrayXd::Zero(rows);
-  for (Eigen::Index t = 1; t < rows; ++t) {
-    double sum = 0;
-    for (Eigen::Index c = 0; c < cols; ++c) {
-      const double leg = shares(t - 1, c) > 0 ? 1 : shares(t - 1, c) < 0 ? -1 : 0;
-      if (leg != 0 && std::isfinite(v(t, c)) && std::isfinite(v(t - 1, c))) {
-        sum += leg * (v(t, c) - v(t - 1, c)) / v(t - 1, c);
-      }
-    }
-    ideal[t] = sum / 2;
-  }
   const auto from =
     static_cast<Eigen::Index>(std::lower_bound(df.dates_.begin(), df.dates_.end(), 20080102) - df.dates_.begin());
   const auto days = " from " + utils::date_text(df.dates_[static_cast<std::size_t>(from)]);
-  backtesting::score("book (unit legs, over 2)" + days, ideal, from);
+  backtesting::score("book (unit legs from the rule, over 2)" + days, ideal, from);
   backtesting::score(
-    "filled whole shares (dollar P&L over 2 legs of " + std::to_string(static_cast<long>(scale)) + ")" + days,
+    "replay's fills (dollar P&L of the filled whole shares over 2 legs of " + std::to_string(static_cast<long>(scale)) +
+      ")" + days,
     backtesting::daily_returns(df, shares, backtesting::Returns::SIMPLE, 2 * scale), from
   );
   return 0;

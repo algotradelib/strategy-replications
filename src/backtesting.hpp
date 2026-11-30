@@ -133,12 +133,19 @@ inline void replay_log(const std::string& tag, const backtest::ReplayResult& res
     << std::endl;
 }
 
-/** @brief Prints what the replay refused or left: none of it is expected in the book's examples but the last orders. */
+/**
+ * @brief Prints what the replay refused or left, and says so when the replay is incomplete: none of it is expected in
+ *   the book's examples but the orders decided on the last bar.
+ * @param result The replay's result.
+ */
 inline void replay_counts(const backtest::ReplayResult& result) {
   std::cout
     << "halted=" << (result.halted_ ? "yes (" + result.halted_->message_ + ")" : std::string("no")) << " refused="
     << result.refused_.size() << " rejected=" << result.rejected_.size() << " unvalued=" << result.unvalued_bars_
     << " unfilled=" << result.unfilled_ << " (decided on the last bar)" << std::endl;
+  if (result.halted_ || !result.refused_.empty() || !result.rejected_.empty() || result.unvalued_bars_ > 0) {
+    std::cout << "The replay is incomplete: the figures from its fills cover only what it filled." << std::endl;
+  }
 }
 
 /** @brief Writes the executions as CSV: the fill's stamp (the symbol's next bar), symbol, side, quantity, price. */
