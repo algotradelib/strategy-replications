@@ -194,32 +194,43 @@ inline backtest::ReplayResult run(
 /**
  * @brief The shares held from each day's close, from the fills; rows are the days of `data`, columns its columns.
  *
- * A fill stamped no later than the next day's date is held from this day's close: a decision-close fill is priced
- * at the deciding close and stamped at the symbol's next bar.
+ * A fill is held from its deciding close: its symbol's last bar (a non-empty cell) strictly before the fill's stamp,
+ * since a decision-close fill is priced at that close and stamped at the symbol's next bar. A fill stamped after
+ * the last day of `data` (scoring a slice of the replay) is left out.
+ *
+ * @param data The prices the replay was fed.
+ * @param result The replay's result.
+ * @return The signed shares held from each day's close.
  */
 inline Eigen::ArrayXXd held_shares(const TimeSeriesData& data, const backtest::ReplayResult& result) {
   const auto num_row = static_cast<Eigen::Index>(data.dates_.size());
   const auto num_col = static_cast<Eigen::Index>(data.names_.size());
   std::map<std::string, Eigen::Index> asset_idx;
   Eigen::ArrayXXd shares = Eigen::ArrayXXd::Zero(num_row, num_col);
-  std::vector<double> running(static_cast<std::size_t>(num_col), 0.0);
-  std::size_t next = 0;
-  for (Eigen::Index day = 0; day < num_row; ++day) {
-    const auto close = utils::days_from_civil(data.dates_[static_cast<std::size_t>(day + 1 < num_row ? day + 1 : day)]);
-    while (next < result.executions_.size() && !(close < result.executions_[next].fill_.at_)) {
-      const auto& fill = result.executions_[next].fill_;
-      const auto& symbol = fill.instrument_.symbol_;
-      auto found = asset_idx.find(symbol);
-      if (found == asset_idx.end()) {
-        found = asset_idx.emplace(symbol, static_cast<Eigen::Index>(data.col(symbol))).first;
-      }
-      const double quantity = std::stod(fill.quantity_.str());
-      running[static_cast<std::size_t>(found->second)] += fill.side_ == OrderSide::BUY ? quantity : -quantity;
-      ++next;
+  for (const auto& execution : result.executions_) {
+    const auto& fill = execution.fill_;
+    const auto stamp = utils::yyyymmdd(fill.at_);
+    if (num_row == 0 || stamp > data.dates_.back()) {
+      continue; // after the days scored: it holds nothing into them
     }
-    for (Eigen::Index at = 0; at < num_col; ++at) {
-      shares(day, at) = running[static_cast<std::size_t>(at)];
+    const auto& symbol = fill.instrument_.symbol_;
+    auto found = asset_idx.find(symbol);
+    if (found == asset_idx.end()) {
+      found = asset_idx.emplace(symbol, static_cast<Eigen::Index>(data.col(symbol))).first;
     }
+    const auto& cells = data.cell_[static_cast<std::size_t>(found->second)];
+    auto row = std::lower_bound(data.dates_.begin(), data.dates_.end(), stamp) - data.dates_.begin();
+    do {
+      --row;
+    } while (row >= 0 && cells[static_cast<std::size_t>(row)].empty());
+    if (row < 0) {
+      throw std::runtime_error("A fill of " + symbol + " has no bar before it");
+    }
+    const double quantity = std::stod(fill.quantity_.str());
+    shares(row, found->second) += fill.side_ == OrderSide::BUY ? quantity : -quantity;
+  }
+  for (Eigen::Index day = 1; day < num_row; ++day) {
+    shares.row(day) += shares.row(day - 1);
   }
   return shares;
 }
