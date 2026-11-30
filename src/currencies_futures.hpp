@@ -141,4 +141,119 @@ int rollover(const std::string& directory, const backtesting::Config& options) {
   return 0;
 }
 
+// Example 5.4 Mean Reversion Trading of Calendar Spreads, calendarSpdsMeanReversion.m's rule on the CSV
+int calendar(const std::string& directory, const backtesting::Config& options) {
+  auto df = load_csv(directory + "/inputDataDaily_CL_20120502.csv");
+  const auto rows = static_cast<Eigen::Index>(df.dates_.size());
+  const auto cols = static_cast<Eigen::Index>(df.names_.size());
+  const auto& v = df.values_;
+  // gamma over the whole sample, carried forward, for the half-life only; the strategy computes its own day by day.
+  std::vector<double> good;
+  double gamma = std::numeric_limits<double>::quiet_NaN();
+  for (Eigen::Index t = 0; t < rows; ++t) {
+    std::vector<double> prices(static_cast<std::size_t>(cols));
+    for (Eigen::Index c = 0; c < cols; ++c) {
+      prices[static_cast<std::size_t>(c)] = v(t, c);
+    }
+    const double today = reversion::CalendarSpread::gamma(prices);
+    gamma = std::isfinite(today) ? today : gamma;
+    if (std::isfinite(gamma)) {
+      good.push_back(gamma);
+    }
+  }
+  const double half_life =
+    statistics::half_life(Eigen::Map<const Eigen::VectorXd>(good.data(), static_cast<Eigen::Index>(good.size())));
+  reversion::CalendarSpread strategy;
+  strategy.params_.lookback_ = static_cast<std::size_t>(std::llround(half_life));
+  strategy.params_.scale_ = 100000;
+  {
+    const auto flags = std::cout.flags();
+    const auto precision = std::cout.precision(6);
+    std::cout << std::fixed << "half-life=" << half_life << " lookback=" << strategy.params_.lookback_ << std::endl;
+    std::cout.flags(flags);
+    std::cout.precision(precision);
+  }
+  // The schedule, in MATLAB's rows: a contract's expiry is the last row where it is priced and the next row is not
+  // (no row follows the last); the first contract is held from 73 rows before its expiry, each later one from the
+  // row after the last accepted end, to 10 rows before its own expiry, ends included, when that is at least 64 rows.
+  // The near leg is short and the far leg, 12 contracts later, long.
+  constexpr Eigen::Index holddays = 63, start_days = 73, end_days = 10, months = 12;
+  std::vector<std::vector<int>> schedule(
+    static_cast<std::size_t>(rows), std::vector<int>(static_cast<std::size_t>(cols), 0)
+  );
+  std::size_t windows = 0;
+  Eigen::Index end = 0;
+  for (Eigen::Index c = 0; c + months < cols; ++c) {
+    Eigen::Index expiry = -1;
+    for (Eigen::Index t = 0; t < rows; ++t) {
+      if (std::isfinite(v(t, c)) && (t + 1 == rows || !std::isfinite(v(t + 1, c)))) {
+        expiry = t;
+      }
+    }
+    if (expiry < 0) {
+      continue; // never priced
+    }
+    Eigen::Index start = 0;
+    bool accepted = true;
+    if (c == 0) {
+      start = std::max<Eigen::Index>(0, expiry - start_days);
+      end = expiry - end_days;
+    } else if ((expiry - end_days) - (end + 1) >= holddays) {
+      start = end + 1;
+      end = expiry - end_days;
+    } else {
+      accepted = false; // the previous end stands
+    }
+    if (!accepted || end <= start) {
+      continue;
+    }
+    ++windows;
+    std::cout
+      << "window " << windows << ": " << df.names_[static_cast<std::size_t>(c)] << " short, "
+      << df.names_[static_cast<std::size_t>(c + months)] << " long, "
+      << utils::date_text(df.dates_[static_cast<std::size_t>(start)]) << " to "
+      << utils::date_text(df.dates_[static_cast<std::size_t>(end)]) << std::endl;
+    for (Eigen::Index t = start; t <= end; ++t) {
+      schedule[static_cast<std::size_t>(t)][static_cast<std::size_t>(c)] = -1;
+      schedule[static_cast<std::size_t>(t)][static_cast<std::size_t>(c + months)] = 1;
+    }
+  }
+  std::cout << "Half-life and expiries come from the whole sample: the figures carry look-ahead." << std::endl;
+  for (const auto& name : df.names_) {
+    strategy.params_.contracts_.push_back(utils::id_of(name));
+  }
+  for (Eigen::Index t = 0; t < rows; ++t) {
+    strategy.params_.schedule_.emplace(
+      utils::days_from_civil(df.dates_[static_cast<std::size_t>(t)]), std::move(schedule[static_cast<std::size_t>(t)])
+    );
+  }
+  const double scale = strategy.params_.scale_;
+  auto configs = options;
+  configs.cash_ = "1000000000";
+  const auto result = backtesting::run(std::move(strategy), df, df.names_, configs);
+  const auto shares = backtesting::held_shares(df, result);
+  // The book's figure: unit legs (the signs of the held legs), each day's sum of leg times price change over the
+  // previous price for contracts priced on both days, over 2.
+  Eigen::ArrayXd ideal = Eigen::ArrayXd::Zero(rows);
+  for (Eigen::Index t = 1; t < rows; ++t) {
+    double sum = 0;
+    for (Eigen::Index c = 0; c < cols; ++c) {
+      const double leg = shares(t - 1, c) > 0 ? 1 : shares(t - 1, c) < 0 ? -1 : 0;
+      if (leg != 0 && std::isfinite(v(t, c)) && std::isfinite(v(t - 1, c))) {
+        sum += leg * (v(t, c) - v(t - 1, c)) / v(t - 1, c);
+      }
+    }
+    ideal[t] = sum / 2;
+  }
+  const auto from =
+    static_cast<Eigen::Index>(std::lower_bound(df.dates_.begin(), df.dates_.end(), 20080102) - df.dates_.begin());
+  const auto days = " from " + utils::date_text(df.dates_[static_cast<std::size_t>(from)]);
+  backtesting::score("book (unit legs, over 2)" + days, ideal, from);
+  backtesting::score(
+    "filled whole shares (dollar P&L over 2 legs of " + std::to_string(static_cast<long>(scale)) + ")" + days,
+    backtesting::daily_returns(df, shares, backtesting::Returns::SIMPLE, 2 * scale), from
+  );
+  return 0;
+}
+
 } // namespace strategy_replications

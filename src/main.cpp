@@ -22,6 +22,7 @@ enum class Strategy : int {
   INDEXARB,
   JOHANSEN_ROLLING,
   ROLLOVER,
+  CALENDAR,
   RATIO,
   BOLLINGER,
   KALMAN,
@@ -48,7 +49,7 @@ int main(int argc, char** argv) {
     {"longshort-vec", Strategy::LONGSHORT_VEC}, {"tsmom", Strategy::TSMOM},
     {"johansen-linear", Strategy::JOHANSEN_LINEAR}, {"xsmom", Strategy::XSMOM}, {"gap", Strategy::GAP},
     {"pead", Strategy::PEAD}, {"indexarb", Strategy::INDEXARB}, {"johansen-rolling", Strategy::JOHANSEN_ROLLING},
-    {"rollover", Strategy::ROLLOVER}
+    {"rollover", Strategy::ROLLOVER}, {"calendar", Strategy::CALENDAR}
   };
   std::string path;
   // std::string y_name, x_name;
@@ -90,6 +91,8 @@ int main(int argc, char** argv) {
       return strategy_replications::johansen_rolling(path, options);
     case Strategy::ROLLOVER:
       return strategy_replications::rollover(path, options);
+    case Strategy::CALENDAR:
+      return strategy_replications::calendar(path, options);
     case Strategy::RATIO:
       return strategy_replications::linear<strategy_replications::reversion::LinearSpread::RATIO>(
         path, variables, shorts
