@@ -30,8 +30,8 @@ namespace reversion {
  * forward otherwise. The day's legs come from `schedule_` (`-1` near, `+1` far); they are held as they are when
  * the z-score of `gamma` over `lookback_` days (sample deviation) is defined and not positive, reversed when it
  * is positive, and not at all when it is undefined (a value missing, or all of them equal). A leg is `scale_`
- * dollars, in whole shares at the deciding close, sent when they change; a contract with no bar that day keeps its
- * position.
+ * dollars, in whole shares at the deciding close, sent when they change. A contract going flat is sent its zero
+ * even on a day it has no bar; one that should hold a leg but has no bar keeps its position.
  */
 struct CalendarSpread {
   // Keeps its own window and never calls ctx.bars(), so its runner keeps no bar history.
@@ -132,10 +132,12 @@ struct CalendarSpread {
     for (std::size_t c = 0; c < count; ++c) {
       const int scheduled = row != params_.schedule_.end() && c < row->second.size() ? row->second[c] : 0;
       const int leg = signed_leg(scheduled, z);
-      if (!std::isfinite(prices[c])) {
-        continue;
+      if (leg != 0 && !std::isfinite(prices[c])) {
+        continue; // a leg cannot be sized without the day's close
       }
-      const auto quantity = static_cast<std::int64_t>(std::llround(leg * params_.scale_ / prices[c]));
+      // A flat leg needs no price: an exit is stated even on a day the contract has no bar.
+      const auto quantity =
+        leg == 0 ? std::int64_t{0} : static_cast<std::int64_t>(std::llround(leg * params_.scale_ / prices[c]));
       if (quantity == held_[c]) {
         continue; // only changes are sent
       }
