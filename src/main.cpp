@@ -21,6 +21,7 @@ enum class Strategy : int {
   LINEAR_LONGSHORT_VEC,
   INDEXARB,
   JOHANSEN_ROLLING,
+  ROLLOVER,
   RATIO,
   BOLLINGER,
   KALMAN,
@@ -46,7 +47,8 @@ int main(int argc, char** argv) {
     {"bog", Strategy::BUYONGAP}, {"bog-vec", Strategy::BUYONGAP_VEC}, {"longshort", Strategy::LONGSHORT},
     {"longshort-vec", Strategy::LONGSHORT_VEC}, {"tsmom", Strategy::TSMOM},
     {"johansen-linear", Strategy::JOHANSEN_LINEAR}, {"xsmom", Strategy::XSMOM}, {"gap", Strategy::GAP},
-    {"pead", Strategy::PEAD}, {"indexarb", Strategy::INDEXARB}, {"johansen-rolling", Strategy::JOHANSEN_ROLLING}
+    {"pead", Strategy::PEAD}, {"indexarb", Strategy::INDEXARB}, {"johansen-rolling", Strategy::JOHANSEN_ROLLING},
+    {"rollover", Strategy::ROLLOVER}
   };
   std::string path;
   // std::string y_name, x_name;
@@ -86,6 +88,8 @@ int main(int argc, char** argv) {
       return strategy_replications::indexarb(path, options);
     case Strategy::JOHANSEN_ROLLING:
       return strategy_replications::johansen_rolling(path, options);
+    case Strategy::ROLLOVER:
+      return strategy_replications::rollover(path, options);
     case Strategy::RATIO:
       return strategy_replications::linear<strategy_replications::reversion::LinearSpread::RATIO>(
         path, variables, shorts
