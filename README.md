@@ -5,7 +5,7 @@ Replications of [Ernest P. Chan (2013), *Algorithmic Trading: Winning Strategies
 - Time series analytics (chapter 2)
   - [ ] Augmented Dickey-Fuller Test
   - [ ] Hurst Exponent and Variance Ratio Test
-  - [ ] Half-life of Mean Reversion
+  - [x] Half-life of Mean Reversion
   - [ ] Cointegration and Johansen Test for Cointegration
   - [x] Linear mean reversion on the Johansen portfolio, Example 2.8 (`johansen-linear`; the eigenvector and the half-life are estimated over the whole sample, so the figure carries look-ahead)
 - Mean Reversion Strategies (chapter 3)
@@ -15,10 +15,12 @@ Replications of [Ernest P. Chan (2013), *Algorithmic Trading: Winning Strategies
 - Mean Reversion of Stocks and ETFs (chapter 4)
   - [x] Buy-on-Gap Model (`bog`. `bog-vec` for vectorized without using `algotradelib`)
   - [x] Cross-Sectional Linear Long-Short (`linear-longshort`/`longshort`. `linear-longshort-vec`/`longshort-vec` for vectorized)
-  - [ ] Arbitrage between an ETF and Component Stocks
+  - [x] Arbitrage between an ETF and Component Stocks, Example 4.2 (`indexarb`)
 - Mean Reversion of Currencies and Futures (chapter 5)
-  - [ ] Trading Currency Cross-Rates
-  - [ ] Trading Futures Calendar Spread
+  - Futures and currencies are replicated as stocks, with the rollover interest computed outside the replay.
+  - [x] Trading Currency Cross-Rates, Example 5.1 (`johansen-rolling`)
+  - [x] Rollover interest in currency pairs, Example 5.2 (`rollover`)
+  - [x] Trading Futures Calendar Spread, Example 5.4 (`calendar`; MATLAB rule on the CSV to 2012-05-02; half-life and expiries from the whole sample)
   - [ ] Volatility futures versus Equity index futures
 - Interday Momentum Strategies (chapter 6)
   - [x] Time series momentum (`tsmom`)
