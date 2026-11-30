@@ -37,7 +37,11 @@ inline std::chrono::system_clock::time_point days_from_civil(int yyyymmdd) {
     std::chrono::hours(24 * (era * 146097L + static_cast<long>(doe) - 719468L));
 }
 
-// civil_from_days (https://howardhinnant.github.io/date_algorithms.html#civil_from_days): the UTC date of an instant
+/**
+ * @brief The UTC date of an instant, by civil_from_days (https://howardhinnant.github.io/date_algorithms.html).
+ * @param at The instant.
+ * @return The date, yyyymmdd.
+ */
 inline int yyyymmdd(std::chrono::system_clock::time_point at) {
   long z = static_cast<long>(std::chrono::duration_cast<std::chrono::hours>(at.time_since_epoch()).count() / 24);
   z += 719468;
@@ -52,7 +56,11 @@ inline int yyyymmdd(std::chrono::system_clock::time_point at) {
   return y * 10000 + m * 100 + d;
 }
 
-// yyyy-mm-dd
+/**
+ * @brief Writes a date as text.
+ * @param yyyymmdd The date.
+ * @return The date as yyyy-mm-dd.
+ */
 inline std::string date_text(int yyyymmdd) {
   char text[16];
   std::snprintf(text, sizeof(text), "%04d-%02d-%02d", yyyymmdd / 10000, yyyymmdd / 100 % 100, yyyymmdd % 100);

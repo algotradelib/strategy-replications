@@ -29,7 +29,10 @@ inline Eigen::MatrixXd residual(const Eigen::MatrixXd& y, const Eigen::MatrixXd&
   return y - z * z.colPivHouseholderQr().solve(y);
 }
 
-// Osterwald-Lenum's trace critical values for det_order 0 and n - r = 1, ..., 6 series (statsmodels' c_sjt).
+/**
+ * @brief Osterwald-Lenum's trace critical values for `det_order = 0` (statsmodels' `c_sjt`).
+ * @return Rows for n - r = 1, ..., 6 series; columns 90 %, 95 %, 99 %.
+ */
 inline const std::array<std::array<double, 3>, 6>& trace_table() {
   static const std::array<std::array<double, 3>, 6> table{{
     {2.7055, 3.8415, 6.6349},

@@ -120,7 +120,13 @@ int longshort_daily(const std::string& directory, bool shorts) {
   return 0;
 }
 
-// Example 4.2 Arbitrage between SPY and Its Component Stocks
+/**
+ * @brief Example 4.2 Arbitrage between SPY and Its Component Stocks; prints the stocks chosen, the weights, and the
+ *   log and simple figures.
+ * @param directory The book's data folder.
+ * @param options Shorts, and where to write the trace and the fills.
+ * @return The exit code.
+ */
 int indexarb(const std::string& directory, const backtesting::Config& options) {
   const auto stocks = load_ohlc(directory, "cl");
   const auto etfs = load_named(directory + "/inputData_ETF_cl.csv", directory + "/inputData_ETF_stocks.csv");

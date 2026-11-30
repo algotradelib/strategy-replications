@@ -148,7 +148,11 @@ inline void replay_counts(const backtest::ReplayResult& result) {
   }
 }
 
-/** @brief Writes the executions as CSV: the fill's stamp (the symbol's next bar), symbol, side, quantity, price. */
+/**
+ * @brief Writes the executions as CSV: the fill's stamp (the symbol's next bar), symbol, side, quantity, price.
+ * @param result The replay's result.
+ * @param path The csv to write.
+ */
 inline void write_fills(const backtest::ReplayResult& result, const std::string& path) {
   std::ofstream out(path);
   if (!out.is_open()) {
@@ -164,7 +168,11 @@ inline void write_fills(const backtest::ReplayResult& result, const std::string&
   }
 }
 
-/** @brief Writes a strategy's targets as CSV: the deciding close's date, symbol, target quantity. */
+/**
+ * @brief Writes a strategy's targets as CSV: the deciding close's date, symbol, target quantity.
+ * @param targets The targets, in the order sent.
+ * @param path The csv to write.
+ */
 inline void write_trace(const std::vector<TracedTarget>& targets, const std::string& path) {
   std::ofstream out(path);
   if (!out.is_open()) {
@@ -179,6 +187,11 @@ inline void write_trace(const std::vector<TracedTarget>& targets, const std::str
 /**
  * @brief Replays a strategy as `replay` does, tracing its targets, then prints its log and counts and writes the
  *   trace and the fills where `configs` names them.
+ * @param strategy The strategy, with a `params_.tag_`.
+ * @param data The prices to feed.
+ * @param names The columns to feed, as instruments.
+ * @param configs The replay's settings and the trace and fills paths.
+ * @return The replay's result.
  */
 template <typename Strategy>
 inline backtest::ReplayResult run(
@@ -248,6 +261,10 @@ enum class Returns { SIMPLE, LOG };
 /**
  * @brief Each day's return on the shares held from the previous close: the dollar P&L over the previous close's
  *   gross position, or over `gross` when it is positive.
+ * @param data The prices.
+ * @param shares The shares held from each day's close (`held_shares`).
+ * @param kind Simple or log returns.
+ * @param gross A fixed denominator, or zero for the day's gross position.
  * @return One a day of `data`; the first is zero (nothing is held into it), and so is a day with no position. A
  *   price missing at either end adds nothing.
  */
@@ -278,6 +295,9 @@ inline Eigen::ArrayXd daily_returns(
 /**
  * @brief Prints the book's figures of daily returns from `from` on: the APR compounded over 252 days a year and
  *   the annualized Sharpe ratio with the sample deviation, to six decimals as the book's code prints them.
+ * @param label What the figures are, printed before them.
+ * @param ret Daily returns.
+ * @param from The first return scored.
  */
 inline void score(const std::string& label, const Eigen::ArrayXd& ret, Eigen::Index from = 0) {
   const Eigen::ArrayXd kept = ret.tail(ret.size() - std::min(from, ret.size()));

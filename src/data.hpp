@@ -113,7 +113,12 @@ inline TimeSeriesData load_csv(const std::string& path) {
   return data_frame;
 }
 
-// A csv of the book's MATLAB exports, whose columns are named by the second line of another csv.
+/**
+ * @brief Loads a csv of the book's MATLAB exports, whose columns are named by the second line of another csv.
+ * @param values The csv of values.
+ * @param names_file The csv whose second line names the columns.
+ * @return The table.
+ */
 inline TimeSeriesData load_named(const std::string& values, const std::string& names_file) {
   auto df = load_csv(values);
   std::ifstream file(names_file);
@@ -147,7 +152,13 @@ inline TimeSeriesData load_ohlc(const std::string& directory, const std::string&
   );
 }
 
-// The dates both tables have, with every column of `left` and the named columns of `right`, in that order.
+/**
+ * @brief Joins two tables on the dates both have.
+ * @param left The first table; all its columns are kept.
+ * @param right The second table.
+ * @param from_right The columns of `right` to keep.
+ * @return The common dates, with `left`'s columns and then the named columns of `right`.
+ */
 inline TimeSeriesData inner_join(
   const TimeSeriesData& left, const TimeSeriesData& right, const std::vector<std::string>& from_right
 ) {

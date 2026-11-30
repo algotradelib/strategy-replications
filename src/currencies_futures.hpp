@@ -22,7 +22,11 @@ namespace strategy_replications {
 
 namespace currencies_futures {
 
-// The currency's annual rate in percent by (year, month), from the book's `Year,Month,Rates` files.
+/**
+ * @brief A currency's annual rates from the book's `Year,Month,Rates` files.
+ * @param path The csv.
+ * @return The annual rate in percent by (year, month).
+ */
 inline std::map<std::pair<int, int>, double> monthly_rates(const std::string& path) {
   std::ifstream file(path);
   if (!file.is_open()) {
@@ -41,8 +45,14 @@ inline std::map<std::pair<int, int>, double> monthly_rates(const std::string& pa
   return rates;
 }
 
-// `AUDCAD_daily.m`'s daily rollover rate on each date: the month's annual percentage (zero for a month without one)
-// over 365 and 100, three days' worth on `triple_weekday` (Sunday 0).
+/**
+ * @brief `AUDCAD_daily.m`'s daily rollover rate on each date.
+ * @param dates The dates, yyyymmdd.
+ * @param path The currency's `Year,Month,Rates` csv.
+ * @param triple_weekday The weekday that carries three days' interest (Sunday 0).
+ * @return The month's annual percentage (zero for a month without one) over 365 and 100 for each date, tripled on
+ *   `triple_weekday`.
+ */
 inline std::vector<double> daily_rates(const std::vector<int>& dates, const std::string& path, int triple_weekday) {
   const auto rates = monthly_rates(path);
   std::vector<double> daily;
@@ -59,7 +69,12 @@ inline std::vector<double> daily_rates(const std::vector<int>& dates, const std:
   return daily;
 }
 
-// The book's daily csv of one rate (`Date,Close`), its column named `name`.
+/**
+ * @brief Loads the book's daily csv of one rate (`Date,Close`).
+ * @param path The csv.
+ * @param name The name given to its column.
+ * @return The table, one column.
+ */
 inline TimeSeriesData load_rate(const std::string& path, const std::string& name) {
   auto df = load_csv(path);
   if (df.names_.size() != 1) {
@@ -71,7 +86,13 @@ inline TimeSeriesData load_rate(const std::string& path, const std::string& name
 
 } // namespace currencies_futures
 
-// Example 5.1 Pair Trading USD.AUD versus USD.CAD Using the Johansen Eigenvector, as AUDCAD_unequal.m times it
+/**
+ * @brief Example 5.1 Pair Trading USD.AUD versus USD.CAD Using the Johansen Eigenvector, as `AUDCAD_unequal.m` times
+ *   it; prints the book window's and all days' figures.
+ * @param directory The book's data folder.
+ * @param options Shorts, and where to write the trace and the fills.
+ * @return The exit code.
+ */
 int johansen_rolling(const std::string& directory, const backtesting::Config& options) {
   auto cad = currencies_futures::load_rate(directory + "/inputData_USDCAD_20120426.csv", "CAD");
   const auto aud = currencies_futures::load_rate(directory + "/inputData_AUDUSD_20120426.csv", "AUD");
@@ -107,7 +128,13 @@ int johansen_rolling(const std::string& directory, const backtesting::Config& op
   return 0;
 }
 
-// Example 5.2 Pair Trading AUD.CAD with Rollover Interests, as AUDCAD_daily.m scores it
+/**
+ * @brief Example 5.2 Pair Trading AUD.CAD with Rollover Interests, as `AUDCAD_daily.m` scores it; prints the book's
+ *   log figure with carry, the price leg alone, and simple returns with log carry.
+ * @param directory The book's data folder.
+ * @param options Shorts, and where to write the trace and the fills.
+ * @return The exit code.
+ */
 int rollover(const std::string& directory, const backtesting::Config& options) {
   auto df = currencies_futures::load_rate(directory + "/inputData_AUDCAD_20120426.csv", "AUDCAD");
   const std::vector<std::string> names{"AUDCAD"};
@@ -141,7 +168,13 @@ int rollover(const std::string& directory, const backtesting::Config& options) {
   return 0;
 }
 
-// Example 5.4 Mean Reversion Trading of Calendar Spreads, calendarSpdsMeanReversion.m's rule on the CSV
+/**
+ * @brief Example 5.4 Mean Reversion Trading of Calendar Spreads, `calendarSpdsMeanReversion.m`'s rule on the CSV;
+ *   prints the half-life, the schedule, the book's figure from the rule and the figure from the replay's fills.
+ * @param directory The book's data folder.
+ * @param options Shorts, and where to write the trace and the fills.
+ * @return The exit code.
+ */
 int calendar(const std::string& directory, const backtesting::Config& options) {
   auto df = load_csv(directory + "/inputDataDaily_CL_20120502.csv");
   const auto rows = static_cast<Eigen::Index>(df.dates_.size());
