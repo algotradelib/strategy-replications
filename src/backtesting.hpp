@@ -10,7 +10,6 @@
 #include <chrono>
 #include <fstream>
 #include <iostream>
-#include <iterator>
 #include <map>
 #include <stdexcept>
 #include <string>
@@ -49,6 +48,8 @@ struct TracedTarget {
  *
  * For `on_bars` strategies that use nothing of their context but `submit(TargetPosition)`; the decision dates then
  * come from the strategy, not from the fills' stamps (a decision-close fill is stamped at the symbol's next bar).
+ * Each target's tag gets `@yyyymmdd`, the deciding close's date: an order carries the tag of the target that created
+ * it, and its fills carry the order's (`decision_date`).
  */
 template <class Inner>
 struct Traced {
@@ -65,7 +66,9 @@ struct Traced {
 
     void submit(const TargetPosition& target) {
       traced_.targets_.push_back({date_, target.instrument_.symbol_, target.target_quantity_.str()});
-      ctx_.submit(target);
+      TargetPosition dated = target;
+      dated.tag_ += "@" + std::to_string(date_);
+      ctx_.submit(std::move(dated));
     }
   };
 
@@ -216,38 +219,40 @@ inline Replayed run(
 }
 
 /**
+ * @brief The date of the close that decided a fill's order, from the tag `Traced` gave the order's target.
+ * @param fill A fill of an order a `Traced` strategy's target created.
+ * @return The date, yyyymmdd.
+ * @throws std::runtime_error if the tag carries no date.
+ */
+inline int decision_date(const atl::strategy::Fill& fill) {
+  const auto at = fill.tag_.rfind('@');
+  if (at == std::string::npos || at + 9 != fill.tag_.size()) {
+    throw std::runtime_error("The fill's tag " + fill.tag_ + " carries no decision date");
+  }
+  return std::stoi(fill.tag_.substr(at + 1));
+}
+
+/**
  * @brief The shares held from each day's close, from the fills; rows are the days of `data`, columns its columns.
  *
- * A fill is held from the close that decided it. With the strategy's targets, that is the latest day before the
- * fill's stamp on which the symbol's target changed (a target superseded before the symbol's next bar made no
- * order, and an exit sent on a day the symbol had no bar counts from that day). Without them, it is the symbol's
- * last bar (a non-empty cell) strictly before the stamp, since a decision-close fill is stamped at the symbol's next
- * bar. A fill stamped after the last day of `data` (scoring a slice of the replay) is left out.
+ * A fill is held from the close that decided it. For a strategy replayed by `run`, that is its order's decision
+ * date (`decision_date`): an order kept working when a later target only adds to it keeps its own date, and an exit
+ * sent on a day the symbol had no bar counts from that day. Otherwise it is the symbol's last bar (a non-empty
+ * cell) strictly before the stamp, since a decision-close fill is stamped at the symbol's next bar. A fill stamped
+ * after the last day of `data` (scoring a slice of the replay) is left out.
  *
  * @param data The prices the replay was fed.
  * @param result The replay's result.
- * @param targets The targets the strategy sent (`Replayed::targets_`), or null.
+ * @param dated Whether the fills' tags carry their orders' decision dates (a replay by `run`).
  * @return The signed shares held from each day's close.
  */
 inline Eigen::ArrayXXd held_shares(
-  const TimeSeriesData& data, const backtest::ReplayResult& result, const std::vector<TracedTarget>* targets = nullptr
+  const TimeSeriesData& data, const backtest::ReplayResult& result, bool dated = false
 ) {
   const auto num_row = static_cast<Eigen::Index>(data.dates_.size());
   const auto num_col = static_cast<Eigen::Index>(data.names_.size());
   std::map<std::string, Eigen::Index> asset_idx;
   Eigen::ArrayXXd shares = Eigen::ArrayXXd::Zero(num_row, num_col);
-  // The days each symbol's target changed, in order.
-  std::map<std::string, std::vector<int>> changes;
-  if (targets != nullptr) {
-    std::map<std::string, std::string> last;
-    for (const auto& target : *targets) {
-      const auto at = last.try_emplace(target.symbol_, "0").first;
-      if (at->second != target.quantity_) {
-        at->second = target.quantity_;
-        changes[target.symbol_].push_back(target.date_);
-      }
-    }
-  }
   for (const auto& execution : result.executions_) {
     const auto& fill = execution.fill_;
     const auto stamp = utils::yyyymmdd(fill.at_);
@@ -260,15 +265,11 @@ inline Eigen::ArrayXXd held_shares(
       found = asset_idx.emplace(symbol, static_cast<Eigen::Index>(data.col(symbol))).first;
     }
     auto row = std::lower_bound(data.dates_.begin(), data.dates_.end(), stamp) - data.dates_.begin();
-    if (targets != nullptr) {
-      const auto& days = changes[symbol];
-      const auto decided = std::lower_bound(days.begin(), days.end(), stamp);
-      if (decided == days.begin()) {
-        throw std::runtime_error("A fill of " + symbol + " has no decision before it");
-      }
-      const auto day = std::lower_bound(data.dates_.begin(), data.dates_.end(), *std::prev(decided));
-      if (day == data.dates_.end() || *day != *std::prev(decided)) {
-        throw std::runtime_error("A decision on " + symbol + " is not on a day of the data");
+    if (dated) {
+      const auto decided = decision_date(fill);
+      const auto day = std::lower_bound(data.dates_.begin(), data.dates_.end(), decided);
+      if (day == data.dates_.end() || *day != decided || !(decided < stamp)) {
+        throw std::runtime_error("A fill of " + symbol + " was not decided on an earlier day of the data");
       }
       row = day - data.dates_.begin();
     } else {

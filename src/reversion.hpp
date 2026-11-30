@@ -199,7 +199,7 @@ int indexarb(const std::string& directory, const backtesting::Config& options) {
   auto configs = options;
   configs.cash_ = "1000000000";
   const auto replayed = backtesting::run(std::move(strategy), test, traded, configs);
-  const auto shares = backtesting::held_shares(test, replayed.result_, &replayed.targets_);
+  const auto shares = backtesting::held_shares(test, replayed.result_, true);
   const auto days = " from " + utils::date_text(test.dates_.front());
   backtesting::score("book (log returns)" + days, backtesting::daily_returns(test, shares, backtesting::Returns::LOG));
   backtesting::score("simple returns" + days, backtesting::daily_returns(test, shares));
