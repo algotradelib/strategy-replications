@@ -121,8 +121,8 @@ int johansen_rolling(const std::string& directory, const backtesting::Config& op
   const auto first = static_cast<Eigen::Index>(strategy.params_.train_); // the first target's row
   auto configs = options;
   configs.cash_ = "1000000000";
-  const auto result = backtesting::run(std::move(strategy), df, names, configs);
-  const auto ret = backtesting::daily_returns(df, backtesting::held_shares(df, result));
+  const auto replayed = backtesting::run(std::move(strategy), df, names, configs);
+  const auto ret = backtesting::daily_returns(df, backtesting::held_shares(df, replayed.result_, &replayed.targets_));
   backtesting::score("book window from " + utils::date_text(df.dates_[static_cast<std::size_t>(first)]), ret, first);
   backtesting::score("all days from " + utils::date_text(df.dates_.front()), ret);
   return 0;
@@ -144,11 +144,11 @@ int rollover(const std::string& directory, const backtesting::Config& options) {
   strategy.params_.scale_ = 10000000;
   auto configs = options;
   configs.cash_ = "1000000000";
-  const auto result = backtesting::run(std::move(strategy), df, names, configs);
+  const auto replayed = backtesting::run(std::move(strategy), df, names, configs);
   // The replay has no rollover interest, so it is added here from the replay's own position: a day held long from
   // close t earns AUD's rate of date t and pays CAD's, short the reverse (AUD's Wednesday and CAD's Thursday count
   // three days, the weekend's).
-  const auto shares = backtesting::held_shares(df, result);
+  const auto shares = backtesting::held_shares(df, replayed.result_, &replayed.targets_);
   const auto aud = currencies_futures::daily_rates(df.dates_, directory + "/AUD_interestRate.csv", 3);
   const auto cad = currencies_futures::daily_rates(df.dates_, directory + "/CAD_interestRate.csv", 4);
   const auto days = static_cast<Eigen::Index>(df.dates_.size());
@@ -291,8 +291,8 @@ int calendar(const std::string& directory, const backtesting::Config& options) {
   const double scale = strategy.params_.scale_;
   auto configs = options;
   configs.cash_ = "1000000000";
-  const auto result = backtesting::run(std::move(strategy), df, df.names_, configs);
-  const auto shares = backtesting::held_shares(df, result);
+  const auto replayed = backtesting::run(std::move(strategy), df, df.names_, configs);
+  const auto shares = backtesting::held_shares(df, replayed.result_, &replayed.targets_);
   const auto from =
     static_cast<Eigen::Index>(std::lower_bound(df.dates_.begin(), df.dates_.end(), 20080102) - df.dates_.begin());
   const auto days = " from " + utils::date_text(df.dates_[static_cast<std::size_t>(from)]);

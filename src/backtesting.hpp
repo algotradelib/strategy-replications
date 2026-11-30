@@ -10,6 +10,7 @@
 #include <chrono>
 #include <fstream>
 #include <iostream>
+#include <iterator>
 #include <map>
 #include <stdexcept>
 #include <string>
@@ -54,7 +55,6 @@ struct Traced {
   static constexpr bool reads_bar_history = Inner::reads_bar_history;
 
   Inner inner_;
-  bool on_{false};
   std::vector<TracedTarget> targets_;
 
   template <class Ctx>
@@ -64,9 +64,7 @@ struct Traced {
     int date_;
 
     void submit(const TargetPosition& target) {
-      if (traced_.on_) {
-        traced_.targets_.push_back({date_, target.instrument_.symbol_, target.target_quantity_.str()});
-      }
+      traced_.targets_.push_back({date_, target.instrument_.symbol_, target.target_quantity_.str()});
       ctx_.submit(target);
     }
   };
@@ -184,49 +182,72 @@ inline void write_trace(const std::vector<TracedTarget>& targets, const std::str
   }
 }
 
+/** @brief A replay's result and the targets its strategy sent. */
+struct Replayed {
+  backtest::ReplayResult result_;
+  std::vector<TracedTarget> targets_;
+};
+
 /**
- * @brief Replays a strategy as `replay` does, tracing its targets, then prints its log and counts and writes the
+ * @brief Replays a strategy as `replay` does, recording its targets, then prints its log and counts and writes the
  *   trace and the fills where `configs` names them.
  * @param strategy The strategy, with a `params_.tag_`.
  * @param data The prices to feed.
  * @param names The columns to feed, as instruments.
  * @param configs The replay's settings and the trace and fills paths.
- * @return The replay's result.
+ * @return The replay's result and the strategy's targets, with the dates they were decided on.
  */
 template <typename Strategy>
-inline backtest::ReplayResult run(
+inline Replayed run(
   Strategy strategy, TimeSeriesData& data, const std::vector<std::string>& names, const Config& configs
 ) {
   const auto tag = strategy.params_.tag_; // read before the move
-  const auto engine = replay(Traced<Strategy>{std::move(strategy), !configs.trace_.empty(), {}}, data, names, configs);
-  const auto& result = engine.result();
-  replay_log(tag, result);
-  replay_counts(result);
+  const auto engine = replay(Traced<Strategy>{std::move(strategy), {}}, data, names, configs);
+  Replayed replayed{engine.result(), engine.strategy().targets_};
+  replay_log(tag, replayed.result_);
+  replay_counts(replayed.result_);
   if (!configs.trace_.empty()) {
-    write_trace(engine.strategy().targets_, configs.trace_);
+    write_trace(replayed.targets_, configs.trace_);
   }
   if (!configs.fills_.empty()) {
-    write_fills(result, configs.fills_);
+    write_fills(replayed.result_, configs.fills_);
   }
-  return result;
+  return replayed;
 }
 
 /**
  * @brief The shares held from each day's close, from the fills; rows are the days of `data`, columns its columns.
  *
- * A fill is held from its deciding close: its symbol's last bar (a non-empty cell) strictly before the fill's stamp,
- * since a decision-close fill is priced at that close and stamped at the symbol's next bar. A fill stamped after
- * the last day of `data` (scoring a slice of the replay) is left out.
+ * A fill is held from the close that decided it. With the strategy's targets, that is the latest day before the
+ * fill's stamp on which the symbol's target changed (a target superseded before the symbol's next bar made no
+ * order, and an exit sent on a day the symbol had no bar counts from that day). Without them, it is the symbol's
+ * last bar (a non-empty cell) strictly before the stamp, since a decision-close fill is stamped at the symbol's next
+ * bar. A fill stamped after the last day of `data` (scoring a slice of the replay) is left out.
  *
  * @param data The prices the replay was fed.
  * @param result The replay's result.
+ * @param targets The targets the strategy sent (`Replayed::targets_`), or null.
  * @return The signed shares held from each day's close.
  */
-inline Eigen::ArrayXXd held_shares(const TimeSeriesData& data, const backtest::ReplayResult& result) {
+inline Eigen::ArrayXXd held_shares(
+  const TimeSeriesData& data, const backtest::ReplayResult& result, const std::vector<TracedTarget>* targets = nullptr
+) {
   const auto num_row = static_cast<Eigen::Index>(data.dates_.size());
   const auto num_col = static_cast<Eigen::Index>(data.names_.size());
   std::map<std::string, Eigen::Index> asset_idx;
   Eigen::ArrayXXd shares = Eigen::ArrayXXd::Zero(num_row, num_col);
+  // The days each symbol's target changed, in order.
+  std::map<std::string, std::vector<int>> changes;
+  if (targets != nullptr) {
+    std::map<std::string, std::string> last;
+    for (const auto& target : *targets) {
+      const auto at = last.try_emplace(target.symbol_, "0").first;
+      if (at->second != target.quantity_) {
+        at->second = target.quantity_;
+        changes[target.symbol_].push_back(target.date_);
+      }
+    }
+  }
   for (const auto& execution : result.executions_) {
     const auto& fill = execution.fill_;
     const auto stamp = utils::yyyymmdd(fill.at_);
@@ -238,13 +259,26 @@ inline Eigen::ArrayXXd held_shares(const TimeSeriesData& data, const backtest::R
     if (found == asset_idx.end()) {
       found = asset_idx.emplace(symbol, static_cast<Eigen::Index>(data.col(symbol))).first;
     }
-    const auto& cells = data.cell_[static_cast<std::size_t>(found->second)];
     auto row = std::lower_bound(data.dates_.begin(), data.dates_.end(), stamp) - data.dates_.begin();
-    do {
-      --row;
-    } while (row >= 0 && cells[static_cast<std::size_t>(row)].empty());
-    if (row < 0) {
-      throw std::runtime_error("A fill of " + symbol + " has no bar before it");
+    if (targets != nullptr) {
+      const auto& days = changes[symbol];
+      const auto decided = std::lower_bound(days.begin(), days.end(), stamp);
+      if (decided == days.begin()) {
+        throw std::runtime_error("A fill of " + symbol + " has no decision before it");
+      }
+      const auto day = std::lower_bound(data.dates_.begin(), data.dates_.end(), *std::prev(decided));
+      if (day == data.dates_.end() || *day != *std::prev(decided)) {
+        throw std::runtime_error("A decision on " + symbol + " is not on a day of the data");
+      }
+      row = day - data.dates_.begin();
+    } else {
+      const auto& cells = data.cell_[static_cast<std::size_t>(found->second)];
+      do {
+        --row;
+      } while (row >= 0 && cells[static_cast<std::size_t>(row)].empty());
+      if (row < 0) {
+        throw std::runtime_error("A fill of " + symbol + " has no bar before it");
+      }
     }
     const double quantity = std::stod(fill.quantity_.str());
     shares(row, found->second) += fill.side_ == OrderSide::BUY ? quantity : -quantity;
