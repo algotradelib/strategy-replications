@@ -178,12 +178,11 @@ int indexarb(const std::string& directory, const backtesting::Config& options) {
   const auto weights = statistics::johansen(logs).eigenvectors_;
   const double w_stock = weights(0, 0);
   const double w_etf = weights(1, 0);
-  const auto precision = std::cout.precision(8);
+  const auto precision = std::cout.precision(17); // every digit, for ports that size from these weights
   std::cout
     << "chosen=" << chosen.size() << " (cointegrated with " << etf << " from " << utils::date_text(train.dates_.front())
     << " to " << utils::date_text(train.dates_.back()) << ", " << train.dates_.size() << " days)" << std::endl;
-  std::cout << std::fixed << "weights stock=" << w_stock << ' ' << etf << '=' << w_etf << std::endl;
-  std::cout.unsetf(std::ios_base::floatfield);
+  std::cout << "weights stock=" << w_stock << ' ' << etf << '=' << w_etf << std::endl;
   std::cout.precision(precision);
   // On the test days, minus the 5-day z-score of the log market value in units; a unit is `weight * scale` dollars
   // of each stock and the ETF. The chosen basket and SPY have no missing close on this data; on other data a day
