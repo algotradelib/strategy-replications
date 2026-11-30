@@ -6,3 +6,4 @@
 #include "./src/reversion/linear_reversion.hpp"
 #include "./src/reversion/log_portfolio_reversion.hpp"
 #include "./src/reversion/portfolio_reversion.hpp"
+#include "./src/reversion/rolling_johansen.hpp"

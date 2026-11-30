@@ -3,6 +3,7 @@
 #include <map>
 #include <string>
 #include "./buy_on_gap.hpp"
+#include "./currencies_futures.hpp"
 #include "./longshort.hpp"
 #include "./momentum_intraday.hpp"
 #include "./reversion.hpp"
@@ -19,6 +20,7 @@ enum class Strategy : int {
   LINEAR_LONGSHORT,
   LINEAR_LONGSHORT_VEC,
   INDEXARB,
+  JOHANSEN_ROLLING,
   RATIO,
   BOLLINGER,
   KALMAN,
@@ -44,7 +46,7 @@ int main(int argc, char** argv) {
     {"bog", Strategy::BUYONGAP}, {"bog-vec", Strategy::BUYONGAP_VEC}, {"longshort", Strategy::LONGSHORT},
     {"longshort-vec", Strategy::LONGSHORT_VEC}, {"tsmom", Strategy::TSMOM},
     {"johansen-linear", Strategy::JOHANSEN_LINEAR}, {"xsmom", Strategy::XSMOM}, {"gap", Strategy::GAP},
-    {"pead", Strategy::PEAD}, {"indexarb", Strategy::INDEXARB}
+    {"pead", Strategy::PEAD}, {"indexarb", Strategy::INDEXARB}, {"johansen-rolling", Strategy::JOHANSEN_ROLLING}
   };
   std::string path;
   // std::string y_name, x_name;
@@ -82,6 +84,8 @@ int main(int argc, char** argv) {
       return strategy_replications::longshort<strategy_replications::LongshortFrequency::DAILY>(path);
     case Strategy::INDEXARB:
       return strategy_replications::indexarb(path, options);
+    case Strategy::JOHANSEN_ROLLING:
+      return strategy_replications::johansen_rolling(path, options);
     case Strategy::RATIO:
       return strategy_replications::linear<strategy_replications::reversion::LinearSpread::RATIO>(
         path, variables, shorts
