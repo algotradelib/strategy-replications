@@ -15,6 +15,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace strategy_replications {
@@ -112,9 +113,13 @@ inline TimeSeriesData load_csv(const std::string& path) {
   return data_frame;
 }
 
-inline TimeSeriesData load_ohlc(const std::string& directory, const std::string& kind) {
-  auto df = load_csv(directory + "/inputDataOHLCDaily_20120424_" + kind + ".csv");
-  std::ifstream file(directory + "/inputDataOHLCDaily_20120424_stocks.csv");
+// A csv of the book's MATLAB exports, whose columns are named by the second line of another csv.
+inline TimeSeriesData load_named(const std::string& values, const std::string& names_file) {
+  auto df = load_csv(values);
+  std::ifstream file(names_file);
+  if (!file.is_open()) {
+    throw std::runtime_error("Cannot open " + names_file);
+  }
   std::string line;
   std::getline(file, line);
   std::getline(file, line);
@@ -134,6 +139,51 @@ inline TimeSeriesData load_ohlc(const std::string& directory, const std::string&
   }
   df.names_ = names;
   return df;
+}
+
+inline TimeSeriesData load_ohlc(const std::string& directory, const std::string& kind) {
+  return load_named(
+    directory + "/inputDataOHLCDaily_20120424_" + kind + ".csv", directory + "/inputDataOHLCDaily_20120424_stocks.csv"
+  );
+}
+
+// The dates both tables have, with every column of `left` and the named columns of `right`, in that order.
+inline TimeSeriesData inner_join(
+  const TimeSeriesData& left, const TimeSeriesData& right, const std::vector<std::string>& from_right
+) {
+  std::vector<std::size_t> right_cols;
+  for (const auto& name : from_right) {
+    right_cols.push_back(right.col(name));
+  }
+  std::vector<std::pair<std::size_t, std::size_t>> rows;
+  for (std::size_t l = 0, r = 0; l < left.dates_.size() && r < right.dates_.size();) {
+    if (left.dates_[l] < right.dates_[r]) {
+      ++l;
+    } else if (right.dates_[r] < left.dates_[l]) {
+      ++r;
+    } else {
+      rows.emplace_back(l++, r++);
+    }
+  }
+  TimeSeriesData out;
+  out.names_ = left.names_;
+  out.names_.insert(out.names_.end(), from_right.begin(), from_right.end());
+  const auto num_left = left.names_.size();
+  out.cell_.resize(out.names_.size());
+  out.values_.resize(static_cast<Eigen::Index>(rows.size()), static_cast<Eigen::Index>(out.names_.size()));
+  for (std::size_t at = 0; at < rows.size(); ++at) {
+    const auto [l, r] = rows[at];
+    out.dates_.push_back(left.dates_[l]);
+    for (std::size_t c = 0; c < out.names_.size(); ++c) {
+      const auto& source = c < num_left ? left : right;
+      const auto column = c < num_left ? c : right_cols[c - num_left];
+      const auto row = c < num_left ? l : r;
+      out.cell_[c].push_back(source.cell_[column][row]);
+      out.values_(static_cast<Eigen::Index>(at), static_cast<Eigen::Index>(c)) =
+        source.values_(static_cast<Eigen::Index>(row), static_cast<Eigen::Index>(column));
+    }
+  }
+  return out;
 }
 
 } // namespace strategy_replications

@@ -8,7 +8,12 @@
 
 #include <algorithm>
 #include <chrono>
+#include <fstream>
 #include <iostream>
+#include <map>
+#include <stdexcept>
+#include <string>
+#include <vector>
 
 namespace strategy_replications {
 
@@ -18,6 +23,8 @@ namespace backtest = algotradelib::backtest;
 namespace strategy = algotradelib::strategy;
 
 using atl::OrderSide;
+using atl::strategy::BarSlice;
+using atl::strategy::TargetPosition;
 
 namespace backtesting {
 
@@ -25,7 +32,50 @@ struct Config {
   std::string cash_{"100000"};
   bool shorts_{true};
   std::string commission{"0"};
-  int trace_{0};
+  std::string trace_; // where to write the strategy's dated targets (date,symbol,target), empty for nowhere
+  std::string fills_; // where to write the executions (date,symbol,side,quantity,price), empty for nowhere
+};
+
+/** @brief A target a strategy sent, with the date of the close it decided on. */
+struct TracedTarget {
+  int date_{0}; // yyyymmdd
+  std::string symbol_;
+  std::string quantity_;
+};
+
+/**
+ * @brief A strategy that records every target it sends, with the date of the deciding close
+ *
+ * For `on_bars` strategies that use nothing of their context but `submit(TargetPosition)`; the decision dates then
+ * come from the strategy, not from the fills' stamps (a decision-close fill is stamped at the symbol's next bar).
+ */
+template <class Inner>
+struct Traced {
+  static constexpr bool reads_bar_history = Inner::reads_bar_history;
+
+  Inner inner_;
+  bool on_{false};
+  std::vector<TracedTarget> targets_;
+
+  template <class Ctx>
+  struct Recorder {
+    Ctx& ctx_;
+    Traced& traced_;
+    int date_;
+
+    void submit(const TargetPosition& target) {
+      if (traced_.on_) {
+        traced_.targets_.push_back({date_, target.instrument_.symbol_, target.target_quantity_.str()});
+      }
+      ctx_.submit(target);
+    }
+  };
+
+  template <class Ctx>
+  void on_bars(Ctx& ctx, const BarSlice& slice) {
+    Recorder<Ctx> recorder{ctx, *this, utils::yyyymmdd(slice.period_end_)};
+    inner_.on_bars(recorder, slice);
+  }
 };
 
 inline backtest::ReplayConfig config_for(const std::vector<std::string>& names, const Config& configs) {
@@ -83,54 +133,156 @@ inline void replay_log(const std::string& tag, const backtest::ReplayResult& res
     << std::endl;
 }
 
-inline void summarize(
-  const TimeSeriesData& data, const std::vector<std::string>& names, const backtest::ReplayResult& result,
-  std::size_t start_day, double gross = 0
-) {
-  int num_row = data.dates_.size();
-  int num_col = data.names_.size();
-  std::map<std::string, int> asset_idx;
-  // for (int i = 0; i < num_col; ++i) {
-  //   asset_idx[names[i]] = i;
-  // }
-  for (const auto& name : names) {
-    asset_idx[name] = static_cast<int>(data.col(name)); // to follow the csv order, not names
+/** @brief Prints what the replay refused or left: none of it is expected in the book's examples but the last orders. */
+inline void replay_counts(const backtest::ReplayResult& result) {
+  std::cout
+    << "halted=" << (result.halted_ ? "yes (" + result.halted_->message_ + ")" : std::string("no")) << " refused="
+    << result.refused_.size() << " rejected=" << result.rejected_.size() << " unvalued=" << result.unvalued_bars_
+    << " unfilled=" << result.unfilled_ << " (decided on the last bar)" << std::endl;
+}
+
+/** @brief Writes the executions as CSV: the fill's stamp (the symbol's next bar), symbol, side, quantity, price. */
+inline void write_fills(const backtest::ReplayResult& result, const std::string& path) {
+  std::ofstream out(path);
+  if (!out.is_open()) {
+    throw std::runtime_error("Cannot write " + path);
   }
-  Eigen::ArrayXXd positions = Eigen::ArrayXXd::Zero(num_row, num_col);
-  std::vector<double> running(num_col, 0.0);
-  // std::vector<double> prices(num_col, 0.0);
-  int next = 0;
-  for (int day = 0; day < num_row; ++day) {
-    const auto close =
-      day + 1 < num_row ? utils::days_from_civil(data.dates_[day + 1]) : utils::days_from_civil(data.dates_[day]);
+  out << "date,symbol,side,quantity,price\n";
+  for (const auto& execution : result.executions_) {
+    const auto& fill = execution.fill_;
+    out
+      << utils::date_text(utils::yyyymmdd(fill.at_)) << ',' << fill.instrument_.symbol_ << ','
+      << (fill.side_ == OrderSide::BUY ? "BUY" : "SELL") << ',' << fill.quantity_.str() << ',' << fill.price_.str()
+      << '\n';
+  }
+}
+
+/** @brief Writes a strategy's targets as CSV: the deciding close's date, symbol, target quantity. */
+inline void write_trace(const std::vector<TracedTarget>& targets, const std::string& path) {
+  std::ofstream out(path);
+  if (!out.is_open()) {
+    throw std::runtime_error("Cannot write " + path);
+  }
+  out << "date,symbol,target\n";
+  for (const auto& target : targets) {
+    out << utils::date_text(target.date_) << ',' << target.symbol_ << ',' << target.quantity_ << '\n';
+  }
+}
+
+/**
+ * @brief Replays a strategy as `replay` does, tracing its targets, then prints its log and counts and writes the
+ *   trace and the fills where `configs` names them.
+ */
+template <typename Strategy>
+inline backtest::ReplayResult run(
+  Strategy strategy, TimeSeriesData& data, const std::vector<std::string>& names, const Config& configs
+) {
+  const auto tag = strategy.params_.tag_; // read before the move
+  const auto engine = replay(Traced<Strategy>{std::move(strategy), !configs.trace_.empty(), {}}, data, names, configs);
+  const auto& result = engine.result();
+  replay_log(tag, result);
+  replay_counts(result);
+  if (!configs.trace_.empty()) {
+    write_trace(engine.strategy().targets_, configs.trace_);
+  }
+  if (!configs.fills_.empty()) {
+    write_fills(result, configs.fills_);
+  }
+  return result;
+}
+
+/**
+ * @brief The shares held from each day's close, from the fills; rows are the days of `data`, columns its columns.
+ *
+ * A fill stamped no later than the next day's date is held from this day's close: a decision-close fill is priced
+ * at the deciding close and stamped at the symbol's next bar.
+ */
+inline Eigen::ArrayXXd held_shares(const TimeSeriesData& data, const backtest::ReplayResult& result) {
+  const auto num_row = static_cast<Eigen::Index>(data.dates_.size());
+  const auto num_col = static_cast<Eigen::Index>(data.names_.size());
+  std::map<std::string, Eigen::Index> asset_idx;
+  Eigen::ArrayXXd shares = Eigen::ArrayXXd::Zero(num_row, num_col);
+  std::vector<double> running(static_cast<std::size_t>(num_col), 0.0);
+  std::size_t next = 0;
+  for (Eigen::Index day = 0; day < num_row; ++day) {
+    const auto close = utils::days_from_civil(data.dates_[static_cast<std::size_t>(day + 1 < num_row ? day + 1 : day)]);
     while (next < result.executions_.size() && !(close < result.executions_[next].fill_.at_)) {
       const auto& fill = result.executions_[next].fill_;
+      const auto& symbol = fill.instrument_.symbol_;
+      auto found = asset_idx.find(symbol);
+      if (found == asset_idx.end()) {
+        found = asset_idx.emplace(symbol, static_cast<Eigen::Index>(data.col(symbol))).first;
+      }
       const double quantity = std::stod(fill.quantity_.str());
-      running[asset_idx.at(fill.instrument_.symbol_)] += fill.side_ == OrderSide::BUY ? quantity : -quantity;
-      // prices[asset_idx.at(fill.instrument_.symbol_)] = analytics::to_scalar(fill.price_);
+      running[static_cast<std::size_t>(found->second)] += fill.side_ == OrderSide::BUY ? quantity : -quantity;
       ++next;
     }
-    for (int at = 0; at < num_col; ++at) {
-      // positions(day, at) = running[at] * prices[at];
-      positions(day, at) = running[at];
+    for (Eigen::Index at = 0; at < num_col; ++at) {
+      shares(day, at) = running[static_cast<std::size_t>(at)];
     }
   }
-  positions *= data.values_.array();
+  return shares;
+}
+
+/** @brief Simple returns (price change over the previous price) or log returns (change of the log price). */
+enum class Returns { SIMPLE, LOG };
+
+/**
+ * @brief Each day's return on the shares held from the previous close: the dollar P&L over the previous close's
+ *   gross position, or over `gross` when it is positive.
+ * @return One a day of `data`; the first is zero (nothing is held into it), and so is a day with no position. A
+ *   price missing at either end adds nothing.
+ */
+inline Eigen::ArrayXd daily_returns(
+  const TimeSeriesData& data, const Eigen::ArrayXXd& shares, Returns kind = Returns::SIMPLE, double gross = 0
+) {
+  const auto num_row = static_cast<Eigen::Index>(data.dates_.size());
+  Eigen::ArrayXd out = Eigen::ArrayXd::Zero(num_row);
+  if (num_row < 2) {
+    return out;
+  }
+  Eigen::ArrayXXd positions = shares * data.values_.array();
   positions = positions.isNaN().select(0.0, positions);
   const auto& curr = data.values_.bottomRows(num_row - 1).array();
   const auto& prev = data.values_.topRows(num_row - 1).array();
   const auto& position_prev = positions.topRows(num_row - 1);
-  Eigen::ArrayXXd pct_change = (curr - prev) / prev; // (num_row - 1) x num_col
-  pct_change = pct_change.isNaN().select(0.0, pct_change);
-  // Eigen::MatrixXd pnl = prev * pct_change.array();
-  // Eigen::MatrixXd ret = pnl.array() / prev.cwiseAbs();
-  Eigen::ArrayXd pnl = (position_prev * pct_change).rowwise().sum();
-  // Each day's P&L over the day's gross position, or over a fixed gross when one is given.
+  Eigen::ArrayXXd change = kind == Returns::SIMPLE ?
+    Eigen::ArrayXXd((curr - prev) / prev) :
+    Eigen::ArrayXXd(curr.log() - prev.log()); // (num_row - 1) x num_col
+  change = change.isNaN().select(0.0, change);
+  Eigen::ArrayXd pnl = (position_prev * change).rowwise().sum();
   Eigen::ArrayXd ret =
     gross > 0 ? Eigen::ArrayXd(pnl / gross) : Eigen::ArrayXd(pnl / position_prev.cwiseAbs().rowwise().sum());
-  ret = ret.isNaN().select(0.0, ret);
-  // ret[i] is day i + 1's return (the first day has none), so the score starts at start_day's.
-  const auto skip = static_cast<Eigen::Index>(std::max<std::size_t>(start_day, 1) - 1);
+  out.tail(num_row - 1) = ret.isNaN().select(0.0, ret);
+  return out;
+}
+
+/**
+ * @brief Prints the book's figures of daily returns from `from` on: the APR compounded over 252 days a year and
+ *   the annualized Sharpe ratio with the sample deviation, to six decimals as the book's code prints them.
+ */
+inline void score(const std::string& label, const Eigen::ArrayXd& ret, Eigen::Index from = 0) {
+  const Eigen::ArrayXd kept = ret.tail(ret.size() - std::min(from, ret.size()));
+  const auto n = static_cast<double>(kept.size());
+  const double apr = std::pow((1 + kept).prod(), 252.0 / n) - 1;
+  const double mean = kept.mean();
+  const double sharpe = std::sqrt(252.0) * mean / std::sqrt((kept - mean).square().sum() / (n - 1));
+  const auto flags = std::cout.flags();
+  const auto precision = std::cout.precision(6);
+  std::cout
+    << std::fixed << label << " (" << kept.size() << " days): apr=" << apr << ", sharpe=" << sharpe << std::endl;
+  std::cout.flags(flags);
+  std::cout.precision(precision);
+}
+
+inline void summarize(
+  const TimeSeriesData& data, const std::vector<std::string>& names, const backtest::ReplayResult& result,
+  std::size_t start_day, double gross = 0
+) {
+  static_cast<void>(names); // the fills name their columns
+  Eigen::ArrayXd ret = daily_returns(data, held_shares(data, result), Returns::SIMPLE, gross);
+  // The first day has no return, so the score starts at start_day's, or at the second day's.
+  const auto skip = static_cast<Eigen::Index>(std::max<std::size_t>(start_day, 1));
   ret = Eigen::ArrayXd(ret.tail(ret.size() - std::min(skip, ret.size())));
   double apr = std::pow((1 + ret).prod(), 252.0 / ret.size()) - 1;
   double ret_mean = ret.mean();

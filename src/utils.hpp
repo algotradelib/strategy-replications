@@ -4,6 +4,7 @@
 #include "algotradelib/src/core/types.hpp"
 
 #include <chrono>
+#include <cstdio>
 #include <string>
 
 namespace strategy_replications {
@@ -34,6 +35,28 @@ inline std::chrono::system_clock::time_point days_from_civil(int yyyymmdd) {
   const unsigned doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
   return std::chrono::system_clock::time_point{} +
     std::chrono::hours(24 * (era * 146097L + static_cast<long>(doe) - 719468L));
+}
+
+// civil_from_days (https://howardhinnant.github.io/date_algorithms.html#civil_from_days): the UTC date of an instant
+inline int yyyymmdd(std::chrono::system_clock::time_point at) {
+  long z = static_cast<long>(std::chrono::duration_cast<std::chrono::hours>(at.time_since_epoch()).count() / 24);
+  z += 719468;
+  const long era = (z >= 0 ? z : z - 146096) / 146097;
+  const unsigned doe = static_cast<unsigned>(z - era * 146097);
+  const unsigned yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+  const unsigned doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+  const unsigned mp = (5 * doy + 2) / 153;
+  const int d = static_cast<int>(doy - (153 * mp + 2) / 5 + 1);
+  const int m = static_cast<int>(mp < 10 ? mp + 3 : mp - 9);
+  const int y = static_cast<int>(yoe) + static_cast<int>(era) * 400 + (m <= 2);
+  return y * 10000 + m * 100 + d;
+}
+
+// yyyy-mm-dd
+inline std::string date_text(int yyyymmdd) {
+  char text[16];
+  std::snprintf(text, sizeof(text), "%04d-%02d-%02d", yyyymmdd / 10000, yyyymmdd / 100 % 100, yyyymmdd % 100);
+  return text;
 }
 
 inline InstrumentId id_of(const std::string& name) {

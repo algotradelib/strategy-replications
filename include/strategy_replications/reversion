@@ -4,4 +4,5 @@
 #include "./src/reversion/kalman_reversion.hpp"
 #include "./src/reversion/linear_longshort.hpp"
 #include "./src/reversion/linear_reversion.hpp"
+#include "./src/reversion/log_portfolio_reversion.hpp"
 #include "./src/reversion/portfolio_reversion.hpp"

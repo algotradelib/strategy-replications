@@ -18,6 +18,7 @@ enum class Strategy : int {
   LINEAR_LOG,
   LINEAR_LONGSHORT,
   LINEAR_LONGSHORT_VEC,
+  INDEXARB,
   RATIO,
   BOLLINGER,
   KALMAN,
@@ -43,12 +44,13 @@ int main(int argc, char** argv) {
     {"bog", Strategy::BUYONGAP}, {"bog-vec", Strategy::BUYONGAP_VEC}, {"longshort", Strategy::LONGSHORT},
     {"longshort-vec", Strategy::LONGSHORT_VEC}, {"tsmom", Strategy::TSMOM},
     {"johansen-linear", Strategy::JOHANSEN_LINEAR}, {"xsmom", Strategy::XSMOM}, {"gap", Strategy::GAP},
-    {"pead", Strategy::PEAD}
+    {"pead", Strategy::PEAD}, {"indexarb", Strategy::INDEXARB}
   };
   std::string path;
   // std::string y_name, x_name;
   std::vector<std::string> variables;
   bool shorts{true};
+  strategy_replications::backtesting::Config options;
   app.add_option("-s,--strategy", strategy_tag, "The strategy name")
     ->required()
     ->transform(CLI::CheckedTransformer(strategy_map, CLI::ignore_case));
@@ -59,7 +61,10 @@ int main(int argc, char** argv) {
     ->delimiter(',')
     ->allow_extra_args(false);
   app.add_flag("!--no-shorts", shorts, "Do not use shorts if specified");
+  app.add_option("--trace", options.trace_, "Write the strategy's dated targets to this csv (indexarb and chapter 5)");
+  app.add_option("--fills", options.fills_, "Write the executions to this csv (indexarb and chapter 5)");
   CLI11_PARSE(app, argc, argv);
+  options.shorts_ = shorts;
   switch (strategy_tag) {
     case Strategy::JOHANSEN_LINEAR:
       return strategy_replications::johansen_linear(path, variables, shorts);
@@ -75,6 +80,8 @@ int main(int argc, char** argv) {
       return strategy_replications::longshort_daily(path, shorts);
     case Strategy::LINEAR_LONGSHORT_VEC:
       return strategy_replications::longshort<strategy_replications::LongshortFrequency::DAILY>(path);
+    case Strategy::INDEXARB:
+      return strategy_replications::indexarb(path, options);
     case Strategy::RATIO:
       return strategy_replications::linear<strategy_replications::reversion::LinearSpread::RATIO>(
         path, variables, shorts
