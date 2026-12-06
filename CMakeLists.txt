@@ -20,9 +20,14 @@ endif()
 add_library(strategy_replications INTERFACE)
 add_library(algotradelib::strategy_replications ALIAS strategy_replications)
 target_include_directories(strategy_replications INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/include)
-target_link_libraries(strategy_replications INTERFACE algotradelib::algotradelib)
+target_link_libraries(strategy_replications INTERFACE algotradelib::algotradelib Eigen3::Eigen)
 
 find_package(CLI11 2.6 REQUIRED)
+# No version in the request: Eigen 5's config rejects "3.4", so the minimum is checked after.
+find_package(Eigen3 CONFIG REQUIRED)
+if(Eigen3_VERSION AND Eigen3_VERSION VERSION_LESS 3.4)
+    message(FATAL_ERROR "strategy_replications needs Eigen 3.4 or newer; found ${Eigen3_VERSION}.")
+endif()
 
 # A second argument is required because the source directory may sit outside this project tree.
 add_subdirectory("${ALGOTRADELIB_DIR}" algotradelib-build)
