@@ -3,6 +3,8 @@
 #include <algotradelib/analytics>
 #include <algotradelib/strategy>
 
+#include <Eigen/Dense>
+
 #include <cmath>
 #include <string>
 
@@ -43,7 +45,7 @@ struct TsMomentum {
     if (series == nullptr) {
       return;
     }
-    const Eigen::VectorXd close = series->column(analytics::BarField::CLOSE);
+    const auto close = series->column(analytics::BarField::CLOSE);
     const auto num = static_cast<int>(close.size());
     double units = 0;
     for (int h = 0; h < params_.holddays_ - 1; ++h) {
