@@ -5,6 +5,8 @@
 #include "./backtesting.hpp"
 #include "./utils.hpp"
 
+#include <Eigen/Dense>
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>

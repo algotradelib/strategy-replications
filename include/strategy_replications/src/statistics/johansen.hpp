@@ -3,6 +3,8 @@
 #include <algotradelib/math>
 #include "./ols.hpp"
 
+#include <Eigen/Dense>
+
 #include <array>
 #include <cmath>
 #include <limits>

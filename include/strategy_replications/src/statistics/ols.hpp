@@ -2,6 +2,8 @@
 
 #include <algotradelib/math>
 
+#include <Eigen/Dense>
+
 namespace strategy_replications {
 
 // namespace math = algotradelib::math;

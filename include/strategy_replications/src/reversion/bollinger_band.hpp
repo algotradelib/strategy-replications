@@ -5,6 +5,8 @@
 #include "../statistics/ols.hpp"
 #include "../utils/shared_window.hpp"
 
+#include <Eigen/Dense>
+
 #include <iostream>
 
 namespace strategy_replications {

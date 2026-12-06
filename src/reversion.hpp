@@ -5,6 +5,8 @@
 #include "./backtesting.hpp"
 #include "./utils.hpp"
 
+#include <Eigen/Dense>
+
 #include <cmath>
 #include <iostream>
 #include <string>

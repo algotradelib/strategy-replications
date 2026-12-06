@@ -3,6 +3,8 @@
 #include <algotradelib/analytics>
 #include <algotradelib/strategy>
 
+#include <Eigen/Dense>
+
 #include <cmath>
 #include <cstdint>
 #include <string>

@@ -4,6 +4,8 @@
 #include <strategy_replications/src/momentum/post_earnings_drift.hpp>
 #include "./backtesting_intraday.hpp"
 
+#include <Eigen/Dense>
+
 #include <stdexcept>
 #include <string>
 #include <vector>

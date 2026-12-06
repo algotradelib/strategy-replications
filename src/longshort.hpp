@@ -2,6 +2,8 @@
 
 #include "./data.hpp"
 
+#include <Eigen/Dense>
+
 #include <algorithm>
 #include <iostream>
 #include <numeric>

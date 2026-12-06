@@ -4,6 +4,8 @@
 #include <algotradelib/strategy>
 #include "../statistics/johansen.hpp"
 
+#include <Eigen/Dense>
+
 #include <cmath>
 #include <cstdint>
 #include <string>

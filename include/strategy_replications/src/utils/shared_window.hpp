@@ -2,6 +2,8 @@
 
 #include <algotradelib/analytics>
 
+#include <Eigen/Dense>
+
 #include <cstddef>
 #include <stdexcept>
 

@@ -2,6 +2,8 @@
 
 #include "./backtesting.hpp"
 
+#include <Eigen/Dense>
+
 namespace strategy_replications {
 namespace backtesting {
 

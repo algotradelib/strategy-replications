@@ -6,6 +6,8 @@
 #include "./data.hpp"
 #include "./utils.hpp"
 
+#include <Eigen/Dense>
+
 #include <algorithm>
 #include <chrono>
 #include <fstream>

@@ -8,6 +8,8 @@
 
 #include <algotradelib/math>
 
+#include <Eigen/Dense>
+
 // #include <iostream>
 // #include <unordered_map>
 #include <cstddef>

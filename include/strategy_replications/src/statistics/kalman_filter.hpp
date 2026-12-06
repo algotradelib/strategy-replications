@@ -12,6 +12,8 @@
 #include <algotradelib/analytics>
 // #include <boost/random/normal_distribution.hpp>
 
+#include <Eigen/Dense>
+
 namespace strategy_replications {
 
 namespace math = algotradelib::math;
