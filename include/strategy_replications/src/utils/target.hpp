@@ -8,7 +8,7 @@
 namespace strategy_replications {
 namespace utils {
 
-// Asks for a position of `quantity` units; only the difference from what is held is ordered.
+// Submits a target position in whole units.
 template <class Ctx>
 void hold(Ctx& ctx, const algotradelib::InstrumentId& instrument, std::int64_t quantity, const std::string& tag) {
   algotradelib::strategy::TargetPosition target;
