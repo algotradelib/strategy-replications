@@ -3,6 +3,9 @@
 #include <algotradelib/analytics>
 #include <algotradelib/strategy>
 
+#include "../utils/session_handlers.hpp"
+#include "../utils/target.hpp"
+
 #include <cmath>
 #include <cstdint>
 #include <deque>
@@ -12,10 +15,8 @@ namespace strategy_replications {
 
 namespace analytics = algotradelib::analytics;
 
-using algotradelib::Decimal64;
 using algotradelib::InstrumentId;
 using algotradelib::strategy::BarSlice;
-using algotradelib::strategy::TargetPosition;
 
 namespace momentum {
 
@@ -26,7 +27,7 @@ namespace momentum {
  * deviations of the last `window_` close-to-close returns, buy when it is at or below yesterday's low by as much
  * (the buy wins when both hold), and leave at the close. A position is `capital_` at the open, in whole units.
  */
-struct OpeningGap {
+struct OpeningGap : utils::SessionHandlers<OpeningGap> {
   // Keeps its own windows and never calls ctx.bars(), so its runner keeps no bar history.
   static constexpr bool reads_bar_history = false;
 
@@ -43,10 +44,6 @@ struct OpeningGap {
   double high_{analytics::missing()};
   double low_{analytics::missing()};
   double close_{analytics::missing()};
-  std::int64_t held_{0};
-
-  // Which slice opens its session and which closes it, by the replay's session window.
-  algotradelib::strategy::SessionEdges edges_;
 
   // MATLAB's smartstd: the population deviation of the finite values.
   double deviation() const {
@@ -72,7 +69,7 @@ struct OpeningGap {
   }
 
   template <class Ctx>
-  void decide(Ctx& ctx, const BarSlice& slice) {
+  void on_open(Ctx& ctx, const BarSlice& slice) {
     const auto* bar = slice.find(params_.instrument_);
     if (bar == nullptr || returns_.size() < params_.window_) {
       return;
@@ -80,26 +77,16 @@ struct OpeningGap {
     const double sd = deviation();
     const double open = analytics::to_scalar(*bar->bar_.open_);
     const auto units = static_cast<std::int64_t>(std::llround(params_.capital_ / open));
-    if (open >= high_ * (1 + params_.entry_ * sd)) {
-      held_ = -units;
-    }
     if (open <= low_ * (1 - params_.entry_ * sd)) {
-      held_ = units;
-    }
-    if (held_ != 0) {
-      submit(ctx, held_);
+      utils::hold(ctx, params_.instrument_, units, params_.tag_);
+    } else if (open >= high_ * (1 + params_.entry_ * sd)) {
+      utils::hold(ctx, params_.instrument_, -units, params_.tag_);
     }
   }
 
   template <class Ctx>
-  void exit_all(Ctx& ctx) {
-    if (held_ != 0) {
-      held_ = 0;
-      submit(ctx, 0);
-    }
-  }
-
-  void push_close(const BarSlice& slice) {
+  void on_close(Ctx& ctx, const BarSlice& slice) {
+    utils::hold(ctx, params_.instrument_, 0, params_.tag_);
     const auto* bar = slice.find(params_.instrument_);
     if (bar == nullptr) {
       return;
@@ -112,27 +99,6 @@ struct OpeningGap {
     high_ = analytics::to_scalar(bar->bar_.high_);
     low_ = analytics::to_scalar(bar->bar_.low_);
     close_ = close;
-  }
-
-  template <class Ctx>
-  void submit(Ctx& ctx, std::int64_t quantity) const {
-    TargetPosition target;
-    target.instrument_ = params_.instrument_;
-    target.tag_ = params_.tag_;
-    target.target_quantity_ = Decimal64(quantity, 0);
-    ctx.submit(target);
-  }
-
-  template <class Ctx>
-  void on_bars(Ctx& ctx, const BarSlice& slice) {
-    const auto edge = edges_.next(slice.bars_.front(), ctx.session());
-    if (edge.opens_) {
-      decide(ctx, slice);
-    }
-    if (edge.closes_) {
-      exit_all(ctx);
-      push_close(slice);
-    }
   }
 };
 

@@ -3,19 +3,22 @@
 #include <algotradelib/analytics>
 #include <algotradelib/strategy>
 
+#include "../utils/session_handlers.hpp"
+#include "../utils/target.hpp"
+
 #include <Eigen/Dense>
 
-#include <chrono>
+#include <cmath>
+#include <cstdint>
+#include <string>
 #include <vector>
 
 namespace strategy_replications {
 
 namespace analytics = algotradelib::analytics;
 
-using algotradelib::Decimal64;
 using algotradelib::InstrumentId;
 using algotradelib::strategy::BarSlice;
-using algotradelib::strategy::TargetPosition;
 
 namespace reversion {
 
@@ -25,7 +28,7 @@ namespace reversion {
  * Example 4.4
  * 
  */
-struct IntradayLongShort {
+struct IntradayLongShort : utils::SessionHandlers<IntradayLongShort> {
   static constexpr bool reads_bar_history = false;
 
   struct Params {
@@ -37,10 +40,6 @@ struct IntradayLongShort {
   Params params_;
   int num_asset_, count_{0};
   Eigen::ArrayXd open_, close_, pct_change_, weights_;
-  Eigen::Array<std::int64_t, Eigen::Dynamic, 1> held_;
-
-  // Which slice opens its session and which closes it, by the replay's session window.
-  algotradelib::strategy::SessionEdges edges_;
 
   void init() {
     num_asset_ = params_.universe_.size();
@@ -48,11 +47,10 @@ struct IntradayLongShort {
     close_.setZero(num_asset_);
     pct_change_.setZero(num_asset_);
     weights_.setZero(num_asset_);
-    held_.setZero(num_asset_);
   }
 
   template <class Ctx>
-  void decide(Ctx& ctx, const BarSlice& slice) {
+  void on_open(Ctx& ctx, const BarSlice& slice) {
     for (int i = 0; i < num_asset_; ++i) {
       if (const auto* bar = slice.find(params_.universe_[i])) {
         open_[i] = analytics::to_scalar(*bar->bar_.open_);
@@ -72,34 +70,15 @@ struct IntradayLongShort {
         return static_cast<std::int64_t>(std::llround(x * params_.capital_));
       });
     for (int i = 0; i < num_asset_; ++i) {
-      if (target[i] == held_[i]) {
-        continue;
-      }
-      held_[i] = target[i];
-      TargetPosition position;
-      position.instrument_ = params_.universe_[i];
-      position.tag_ = params_.tag_;
-      position.target_quantity_ = Decimal64(target[i], 0);
-      ctx.submit(position);
+      utils::hold(ctx, params_.universe_[i], target[i], params_.tag_);
     }
   }
 
   template <class Ctx>
-  void exit_all(Ctx& ctx, const BarSlice& slice) {
-    for (int i = 0; i < num_asset_; ++i) {
-      if (held_[i] == 0) {
-        continue;
-      }
-      TargetPosition position;
-      position.instrument_ = params_.universe_[i];
-      position.tag_ = params_.tag_;
-      position.target_quantity_ = Decimal64::parse("0");
-      ctx.submit(position);
-      held_[i] = 0;
+  void on_close(Ctx& ctx, const BarSlice& slice) {
+    for (const auto& instrument : params_.universe_) {
+      utils::hold(ctx, instrument, 0, params_.tag_);
     }
-  }
-
-  void push_close(const BarSlice& slice) {
     for (int i = 0; i < num_asset_; ++i) {
       if (const auto* bar = slice.find(params_.universe_[i])) {
         close_[i] = analytics::to_scalar(bar->bar_.close_);
@@ -110,18 +89,6 @@ struct IntradayLongShort {
   template <class Ctx>
   void on_start(Ctx&) {
     init();
-  }
-
-  template <class Ctx>
-  void on_bars(Ctx& ctx, const BarSlice& slice) {
-    const auto edge = edges_.next(slice.bars_.front(), ctx.session());
-    if (edge.opens_) {
-      decide(ctx, slice);
-    }
-    if (edge.closes_) {
-      exit_all(ctx, slice);
-      push_close(slice);
-    }
   }
 };
 

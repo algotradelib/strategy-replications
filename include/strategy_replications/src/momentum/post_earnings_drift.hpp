@@ -3,6 +3,9 @@
 #include <algotradelib/analytics>
 #include <algotradelib/strategy>
 
+#include "../utils/session_handlers.hpp"
+#include "../utils/target.hpp"
+
 #include <cmath>
 #include <cstdint>
 #include <deque>
@@ -15,10 +18,8 @@ namespace strategy_replications {
 namespace analytics = algotradelib::analytics;
 
 using algotradelib::Date;
-using algotradelib::Decimal64;
 using algotradelib::InstrumentId;
 using algotradelib::strategy::BarSlice;
-using algotradelib::strategy::TargetPosition;
 
 namespace momentum {
 
@@ -30,7 +31,7 @@ namespace momentum {
  * short when it is at most minus that (the short wins when both hold), and leave at the close. A position is
  * `capital_ / slots_` at the open, in whole shares.
  */
-struct PostEarningsDrift {
+struct PostEarningsDrift : utils::SessionHandlers<PostEarningsDrift> {
   // Keeps its own windows and never calls ctx.bars(), so its runner keeps no bar history.
   static constexpr bool reads_bar_history = false;
 
@@ -48,10 +49,6 @@ struct PostEarningsDrift {
   std::size_t num_asset_{0};
   std::vector<std::deque<double>> returns_; // close-to-open returns, NaN where none
   std::vector<double> close_;
-  std::vector<std::int64_t> held_;
-
-  // Which slice opens its session and which closes it, by the replay's session window.
-  algotradelib::strategy::SessionEdges edges_;
 
   // pandas' rolling(lookback).std(): a full window of finite values, divided by count - 1.
   double deviation(std::size_t i) const {
@@ -75,7 +72,7 @@ struct PostEarningsDrift {
   }
 
   template <class Ctx>
-  void decide(Ctx& ctx, const BarSlice& slice) {
+  void on_open(Ctx& ctx, const BarSlice& slice) {
     const auto day = params_.announced_.find(ctx.session().local_date(slice.period_end_));
     for (std::size_t i = 0; i < num_asset_; ++i) {
       const auto* bar = slice.find(params_.universe_[i]);
@@ -102,30 +99,18 @@ struct PostEarningsDrift {
       if (side == 0) {
         continue;
       }
-      held_[i] = side * static_cast<std::int64_t>(std::llround(params_.capital_ / params_.slots_ / open));
-      submit(ctx, i, held_[i]);
+      const auto shares = static_cast<std::int64_t>(std::llround(params_.capital_ / params_.slots_ / open));
+      utils::hold(ctx, params_.universe_[i], side * shares, params_.tag_);
     }
   }
 
   template <class Ctx>
-  void exit_all(Ctx& ctx, const BarSlice& slice) {
+  void on_close(Ctx& ctx, const BarSlice& slice) {
     for (std::size_t i = 0; i < num_asset_; ++i) {
       const auto* bar = slice.find(params_.universe_[i]);
       close_[i] = bar != nullptr ? analytics::to_scalar(bar->bar_.close_) : analytics::missing();
-      if (held_[i] != 0) {
-        held_[i] = 0;
-        submit(ctx, i, 0);
-      }
+      utils::hold(ctx, params_.universe_[i], 0, params_.tag_);
     }
-  }
-
-  template <class Ctx>
-  void submit(Ctx& ctx, std::size_t i, std::int64_t quantity) const {
-    TargetPosition target;
-    target.instrument_ = params_.universe_[i];
-    target.tag_ = params_.tag_;
-    target.target_quantity_ = Decimal64(quantity, 0);
-    ctx.submit(target);
   }
 
   template <class Ctx>
@@ -133,18 +118,6 @@ struct PostEarningsDrift {
     num_asset_ = params_.universe_.size();
     returns_.assign(num_asset_, {});
     close_.assign(num_asset_, analytics::missing());
-    held_.assign(num_asset_, 0);
-  }
-
-  template <class Ctx>
-  void on_bars(Ctx& ctx, const BarSlice& slice) {
-    const auto edge = edges_.next(slice.bars_.front(), ctx.session());
-    if (edge.opens_) {
-      decide(ctx, slice);
-    }
-    if (edge.closes_) {
-      exit_all(ctx, slice);
-    }
   }
 };
 
