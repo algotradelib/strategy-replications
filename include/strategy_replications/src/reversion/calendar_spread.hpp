@@ -3,6 +3,8 @@
 #include <algotradelib/analytics>
 #include <algotradelib/strategy>
 
+#include "../utils/target.hpp"
+
 #include <Eigen/Dense>
 
 #include <chrono>
@@ -17,10 +19,8 @@ namespace strategy_replications {
 
 namespace analytics = algotradelib::analytics;
 
-using algotradelib::Decimal64;
 using algotradelib::InstrumentId;
 using algotradelib::strategy::BarSlice;
-using algotradelib::strategy::TargetPosition;
 
 namespace reversion {
 
@@ -144,11 +144,7 @@ struct CalendarSpread {
         continue; // only changes are sent
       }
       held_[c] = quantity;
-      TargetPosition target;
-      target.instrument_ = params_.contracts_[c];
-      target.tag_ = params_.tag_;
-      target.target_quantity_ = Decimal64(held_[c], 0);
-      ctx.submit(target);
+      utils::hold(ctx, params_.contracts_[c], held_[c], params_.tag_);
     }
   }
 };

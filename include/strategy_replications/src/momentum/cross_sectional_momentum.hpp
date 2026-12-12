@@ -3,6 +3,8 @@
 #include <algotradelib/analytics>
 #include <algotradelib/strategy>
 
+#include "../utils/target.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -14,10 +16,8 @@ namespace strategy_replications {
 
 namespace analytics = algotradelib::analytics;
 
-using algotradelib::Decimal64;
 using algotradelib::InstrumentId;
 using algotradelib::strategy::BarSlice;
-using algotradelib::strategy::TargetPosition;
 
 namespace momentum {
 
@@ -106,11 +106,7 @@ struct CrossSectionalMomentum {
         continue;
       }
       held_[i] = target;
-      TargetPosition position;
-      position.instrument_ = params_.universe_[i];
-      position.tag_ = params_.tag_;
-      position.target_quantity_ = Decimal64(target, 0);
-      ctx.submit(position);
+      utils::hold(ctx, params_.universe_[i], target, params_.tag_);
     }
   }
 };

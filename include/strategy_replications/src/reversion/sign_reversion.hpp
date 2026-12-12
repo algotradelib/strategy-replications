@@ -3,6 +3,8 @@
 #include <algotradelib/analytics>
 #include <algotradelib/strategy>
 
+#include "../utils/target.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -13,10 +15,8 @@ namespace strategy_replications {
 
 namespace analytics = algotradelib::analytics;
 
-using algotradelib::Decimal64;
 using algotradelib::InstrumentId;
 using algotradelib::strategy::BarSlice;
-using algotradelib::strategy::TargetPosition;
 
 namespace reversion {
 
@@ -68,11 +68,7 @@ struct SignReversion {
     // A constant window has no z-score (the book's 0/0 and sign(NaN)): nothing is held that day.
     const double z = *low == *high ? 0.0 : (closes_.back() - mean) / sd;
     const std::int64_t units = z > 0 ? -1 : z < 0 ? 1 : 0;
-    TargetPosition target;
-    target.instrument_ = params_.instrument_;
-    target.tag_ = params_.tag_;
-    target.target_quantity_ = Decimal64(units * params_.scale_, 0);
-    ctx.submit(target);
+    utils::hold(ctx, params_.instrument_, units * params_.scale_, params_.tag_);
   }
 };
 

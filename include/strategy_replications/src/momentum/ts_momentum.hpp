@@ -3,6 +3,8 @@
 #include <algotradelib/analytics>
 #include <algotradelib/strategy>
 
+#include "../utils/target.hpp"
+
 #include <Eigen/Dense>
 
 #include <cmath>
@@ -12,10 +14,8 @@ namespace strategy_replications {
 
 namespace analytics = algotradelib::analytics;
 
-using algotradelib::Decimal64;
 using algotradelib::InstrumentId;
 using algotradelib::strategy::BarEvent;
-using algotradelib::strategy::TargetPosition;
 
 namespace momentum {
 
@@ -56,12 +56,7 @@ struct TsMomentum {
       const double then = close[static_cast<Eigen::Index>(num - 1 - h - params_.lookback_)];
       units += (now > then) - (now < then);
     }
-    TargetPosition target;
-    target.instrument_ = params_.instrument_;
-    target.tag_ = params_.tag_;
-    target.target_quantity_ =
-      Decimal64(static_cast<std::int64_t>(std::llround(units * params_.scale_ / close[num - 1])), 0);
-    ctx.submit(target);
+    utils::hold(ctx, params_.instrument_, std::llround(units * params_.scale_ / close[num - 1]), params_.tag_);
   }
 };
 

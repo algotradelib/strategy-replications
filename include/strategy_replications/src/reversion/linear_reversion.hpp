@@ -2,8 +2,10 @@
 
 #include <algotradelib/analytics>
 #include <algotradelib/strategy>
+
 #include "../statistics/ols.hpp"
 #include "../utils/shared_window.hpp"
+#include "../utils/target.hpp"
 
 #include <Eigen/Dense>
 
@@ -15,10 +17,8 @@ namespace strategy_replications {
 namespace math = algotradelib::math;
 namespace analytics = algotradelib::analytics;
 
-using algotradelib::Decimal64;
 using algotradelib::InstrumentId;
 using algotradelib::strategy::BarSlice;
-using algotradelib::strategy::TargetPosition;
 
 namespace reversion {
 
@@ -95,11 +95,6 @@ struct LinearReversion {
       return;
     }
     const double units = -(spread[params_.lookback_ - 1] - mean) / sd;
-    TargetPosition target_y, target_x;
-    target_y.instrument_ = params_.instrument_y_;
-    target_y.tag_ = params_.tag_;
-    target_x.instrument_ = params_.instrument_x_;
-    target_x.tag_ = params_.tag_;
     double shares_y, shares_x;
     if constexpr (Spread == LinearSpread::PRICE) {
       shares_y = units * params_.scale_;
@@ -111,10 +106,8 @@ struct LinearReversion {
       shares_y = units * params_.scale_ / y;
       shares_x = -units * params_.scale_ / x;
     }
-    target_y.target_quantity_ = Decimal64(static_cast<std::int64_t>(std::llround(shares_y)), 0);
-    ctx.submit(target_y);
-    target_x.target_quantity_ = Decimal64(static_cast<std::int64_t>(std::llround(shares_x)), 0);
-    ctx.submit(target_x);
+    utils::hold(ctx, params_.instrument_y_, std::llround(shares_y), params_.tag_);
+    utils::hold(ctx, params_.instrument_x_, std::llround(shares_x), params_.tag_);
   }
 };
 

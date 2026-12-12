@@ -3,6 +3,8 @@
 #include <algotradelib/analytics>
 #include <algotradelib/strategy>
 
+#include "../utils/target.hpp"
+
 #include <Eigen/Dense>
 
 #include <cmath>
@@ -14,10 +16,8 @@ namespace strategy_replications {
 
 namespace analytics = algotradelib::analytics;
 
-using algotradelib::Decimal64;
 using algotradelib::InstrumentId;
 using algotradelib::strategy::BarSlice;
-using algotradelib::strategy::TargetPosition;
 
 namespace reversion {
 
@@ -71,12 +71,10 @@ struct LogPortfolioReversion {
     const bool constant = window.maxCoeff() == window.minCoeff();
     const double units = constant ? 0.0 : -(window[params_.lookback_ - 1] - mean) / sd;
     for (std::size_t i = 0; i < count; ++i) {
-      TargetPosition target;
-      target.instrument_ = params_.instruments_[i];
-      target.tag_ = params_.tag_;
-      target.target_quantity_ =
-        Decimal64(static_cast<std::int64_t>(std::llround(units * params_.weights_[i] * params_.scale_ / prices[i])), 0);
-      ctx.submit(target);
+      utils::hold(
+        ctx, params_.instruments_[i], std::llround(units * params_.weights_[i] * params_.scale_ / prices[i]),
+        params_.tag_
+      );
     }
   }
 };

@@ -3,6 +3,8 @@
 #include <algotradelib/analytics>
 #include <algotradelib/strategy>
 
+#include "../utils/target.hpp"
+
 #include <Eigen/Dense>
 
 #include <vector>
@@ -11,10 +13,8 @@ namespace strategy_replications {
 
 namespace analytics = algotradelib::analytics;
 
-using algotradelib::Decimal64;
 using algotradelib::InstrumentId;
 using algotradelib::strategy::BarSlice;
-using algotradelib::strategy::TargetPosition;
 
 namespace reversion {
 
@@ -85,11 +85,7 @@ struct LinearLongShort {
         continue;
       }
       held_[i] = target[i];
-      TargetPosition position;
-      position.instrument_ = params_.universe_[i];
-      position.tag_ = params_.tag_;
-      position.target_quantity_ = Decimal64(target[i], 0);
-      ctx.submit(position);
+      utils::hold(ctx, params_.universe_[i], target[i], params_.tag_);
     }
     // held_ = submitted.select(target, held_);
   }
